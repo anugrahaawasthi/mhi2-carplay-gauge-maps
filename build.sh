@@ -58,7 +58,7 @@ if [ -n "$UNIT" ]; then
 fi
 
 echo "== package"
-cp install/c75cp.sh install/mm-ipod-c75.sh install/c75cp.conf "$PKG/"
+cp install/c75cp.sh install/mm-ipod-c75.sh install/c75cp.conf install/c75ssh.sh "$PKG/"
 sed -i.bak "s/^VERSION=.*/VERSION=$VERSION/" "$PKG/c75cp.sh" && rm -f "$PKG/c75cp.sh.bak"
 (cd "$PKG" && shasum -a 1 libc75cp.so mm-ipod-c75.sh c75cp.jar c75cp.sh c75cp.conf > MANIFEST.sha1 \
   && shasum -a 256 libc75cp.so mm-ipod-c75.sh c75cp.jar c75cp.sh c75cp.conf > MANIFEST.sha256)

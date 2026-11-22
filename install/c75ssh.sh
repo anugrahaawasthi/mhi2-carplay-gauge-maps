@@ -1,0 +1,171 @@
+#!/bin/ksh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Key-only SSH for the MHI2 head unit, reachable from the car's own Wi-Fi hotspot and the
+# D-Link Ethernet adapter, nowhere else. Runs ON the unit.
+#
+#   sh c75ssh.sh install KEYFILE   KEYFILE = your public key (ssh-rsa ...; this sshd is too old for ed25519)
+#   sh c75ssh.sh uninstall         restore inetd.conf and the firewall files byte-for-byte
+#   sh c75ssh.sh status
+#
+# Uses the QNX OpenSSH binaries that M.I.B. ships (on the SD card: /mod/sshd), with our own
+# configuration: no passwords at all, root by key only. Firewall: adds port 22 only on the
+# hotspot (from hotspot clients) and on the D-Link interface; LTE and Wi-Fi client stay closed.
+# Active after the next MMI restart (the unit loads its firewall and inetd at boot).
+
+APP=${C75_ROOT:-}/mnt/app
+SYS=${C75_ROOT:-}/mnt/system
+D=$APP/c75ssh
+BK=$D/backup
+HERE=$(cd "$(dirname "$0")" && pwd)
+MIB=${C75_MIB:-$(cd "$HERE/.." && pwd)/mod/sshd}
+INETD=$SYS/etc/inetd.conf
+ANCHOR='port domain keep state'
+MARK='# c75ssh'
+
+say() { echo "$*"; return 0; }
+fail() { say "ERROR: $*"; exit 1; }
+sha1() {
+  if [ -n "$C75_SHA1" ]; then $C75_SHA1 "$1" 2>/dev/null | sed 's/ .*//'; return; fi
+  case "$1" in /net/*) p=$1;; *) p=/net/mmx$1;; esac
+  on -f rcc /usr/bin/sha1sum "$p" 2>/dev/null | sed 's/ .*//'
+}
+count() { c=$(grep -c -- "$1" "$2" 2>/dev/null); echo "${c:-0}"; }
+rw() { [ -n "$C75_ROOT" ] && return 0; mount -uw "$1" 2>/dev/null; }
+ro() { [ -n "$C75_ROOT" ] && return 0; sync; mount -ur "$1" 2>/dev/null; }
+
+backup_one() {
+  cp -p "$1" "$BK/$2" || return 1
+  a=$(sha1 "$1"); b=$(sha1 "$BK/$2")
+  [ -n "$a" ] && [ "$a" = "$b" ] || return 1
+  echo "$a $2 $1" >> "$BK/MANIFEST"
+}
+
+restore_all() {
+  bad=0
+  for line in $(sed 's/ /|/g' "$BK/MANIFEST" 2>/dev/null); do
+    want=$(echo "$line" | cut -d'|' -f1); name=$(echo "$line" | cut -d'|' -f2); dest=$(echo "$line" | cut -d'|' -f3)
+    [ "$(sha1 "$BK/$name")" = "$want" ] || { say "ERROR backup $name damaged; $dest left as is"; bad=1; continue; }
+    cp -p "$BK/$name" "$dest.c75tmp" && mv "$dest.c75tmp" "$dest" && [ "$(sha1 "$dest")" = "$want" ] &&
+      say "PASS restored $dest" || { say "ERROR restore $dest"; bad=1; }
+  done
+  return $bad
+}
+
+install() {
+  key=$1
+  [ -f "$key" ] || fail "public key file $key not found"
+  grep -q '^ssh-rsa ' "$key" || fail "$key is not an ssh-rsa public key (this sshd only knows RSA/DSA)"
+  [ -x "$MIB/usr/sbin/sshd" ] || [ -f "$MIB/usr/sbin/sshd" ] || fail "M.I.B.'s sshd not found at $MIB (keep M.I.B. on the card)"
+  [ -f "$D/VERSION" ] && fail "already installed; uninstall first"
+  [ "$(count "$MARK" "$INETD")" = 0 ] || fail "inetd.conf already has a c75ssh line"
+  grep -q '^ssh' "$INETD" && fail "inetd.conf already starts an ssh server (M.I.B.?); remove that first"
+  files=""
+  for pf in $SYS/etc/pf*.conf; do
+    [ -f "$pf" ] || continue
+    [ "$(count "$ANCHOR" "$pf")" = 1 ] || fail "$(basename $pf): expected one '$ANCHOR' line"
+    grep -q 'port 22 ' "$pf" && fail "$(basename $pf) already opens port 22"
+    files="$files $pf"
+  done
+  [ -n "$files" ] || fail "no firewall files found"
+
+  rw "$APP" || fail "cannot remount $APP writable"
+  rw "$SYS" || { ro "$APP"; fail "cannot remount $SYS writable"; }
+  mkdir -p "$BK" "$D/usr" || fail mkdir
+  : > "$BK/MANIFEST"
+  backup_one "$INETD" inetd.conf || { undo; fail "backup inetd.conf"; }
+  for pf in $files; do backup_one "$pf" "$(basename $pf)" || { undo; fail "backup $pf"; }; done
+  say "PASS originals backed up to $BK (sha1 checked)"
+
+  cp -R "$MIB/usr/." "$D/usr/" || { undo; fail "copy sshd binaries"; }
+  chmod 755 "$D/usr/bin/"* "$D/usr/sbin/"* "$D/usr/libexec/"* 2>/dev/null
+  cp "$key" "$D/authorized_keys" && chmod 600 "$D/authorized_keys" || { undo; fail "key"; }
+  cat > "$D/sshd_config" <<EOF
+# c75ssh: key-only root login, nothing else
+Protocol 2
+HostKey /mnt/app/c75ssh/ssh_host_rsa_key
+PermitRootLogin without-password
+PubkeyAuthentication yes
+AuthorizedKeysFile /mnt/app/c75ssh/authorized_keys
+PasswordAuthentication no
+PermitEmptyPasswords no
+ChallengeResponseAuthentication no
+UsePrivilegeSeparation no
+StrictModes no
+UseDNS no
+PrintMotd no
+LoginGraceTime 60
+Subsystem sftp /mnt/app/c75ssh/usr/libexec/sftp-server
+EOF
+  cat > "$D/start_sshd" <<'EOF'
+#!/bin/sh
+# started by inetd for each connection
+export PATH=/mnt/app/c75ssh/usr/bin:/mnt/app/c75ssh/usr/sbin:/proc/boot:/bin:/usr/bin:/usr/sbin:/sbin:/mnt/app/armle/bin:/mnt/app/armle/sbin:/mnt/app/armle/usr/bin:/mnt/app/armle/usr/sbin
+export LD_LIBRARY_PATH=/mnt/app/c75ssh/usr/lib:/mnt/app/root/lib-target:/eso/lib:/mnt/app/usr/lib:/mnt/app/armle/lib:/mnt/app/armle/lib/dll:/mnt/app/armle/usr/lib
+exec /mnt/app/c75ssh/usr/sbin/sshd -i -f /mnt/app/c75ssh/sshd_config
+EOF
+  chmod 755 "$D/start_sshd"
+  if [ -z "$C75_ROOT" ]; then
+    LD_LIBRARY_PATH=$D/usr/lib:$LD_LIBRARY_PATH $D/usr/bin/ssh-keygen -q -t rsa -b 2048 -N '' -f "$D/ssh_host_rsa_key" ||
+      { undo; fail "host key generation"; }
+  else
+    echo fake > "$D/ssh_host_rsa_key"
+  fi
+  [ -s "$D/ssh_host_rsa_key" ] || { undo; fail "host key missing"; }
+
+  # inetd: one more service line
+  { cat "$INETD"; echo "$MARK: key-only SSH (sh /mnt/app/c75ssh/c75ssh.sh uninstall removes it)"
+    echo "ssh        stream tcp nowait root /mnt/app/c75ssh/start_sshd in.sshd"; } > "$INETD.c75tmp" &&
+    mv "$INETD.c75tmp" "$INETD" || { undo; fail "inetd.conf"; }
+
+  # firewall: port 22 from hotspot clients, and on the D-Link interface, right after the DNS rule
+  for pf in $files; do
+    n=$(grep -n -- "$ANCHOR" "$pf" | cut -d: -f1)
+    {
+      sed -n "1,${n}p" "$pf"
+      echo "$MARK begin: SSH (key only) from the car's hotspot and the D-Link adapter"
+      grep -q '^wlan_if' "$pf" && echo 'pass in quick on $wlan_if proto tcp from ($wlan_if:network) to ($wlan_if) port 22 keep state allow-opts'
+      grep -q '^dbg_if' "$pf" && echo 'pass in quick on $dbg_if proto tcp from any to ($dbg_if) port 22 keep state allow-opts'
+      echo "$MARK end"
+      sed -n "$((n+1)),\$p" "$pf"
+    } > "$pf.c75tmp" || { undo; fail "edit $pf"; }
+    if [ -z "$C75_ROOT" ] && ! /mnt/app/armle/sbin/pfctl -n -f "$pf.c75tmp" >/dev/null 2>&1; then
+      rm -f "$pf.c75tmp"; undo; fail "pfctl rejects the edited $(basename $pf); nothing changed"
+    fi
+  done
+  for pf in $files; do mv "$pf.c75tmp" "$pf" || { undo; fail "replace $pf"; }; done
+  cp "$0" "$D/c75ssh.sh" 2>/dev/null
+  echo 1 > "$D/VERSION"
+  ro "$SYS"; ro "$APP"
+  say "INSTALL=PASS - restart the MMI, then: ssh mmi (car Wi-Fi) or ssh mmi-eth (D-Link)"
+}
+
+undo() {
+  restore_all
+  rm -f $SYS/etc/pf*.conf.c75tmp "$INETD.c75tmp"
+  rm -rf "$D/usr" "$D/ssh_host_rsa_key"* "$D/authorized_keys" "$D/sshd_config" "$D/start_sshd" "$D/VERSION"
+  ro "$SYS"; ro "$APP"
+  say "AUTO_ROLLBACK=PASS"
+}
+
+uninstall() {
+  [ -f "$BK/MANIFEST" ] || fail "not installed"
+  rw "$APP" || fail "cannot remount $APP writable"
+  rw "$SYS" || { ro "$APP"; fail "cannot remount $SYS writable"; }
+  restore_all || { ro "$SYS"; ro "$APP"; fail "uninstall incomplete; $D kept"; }
+  rm -rf "$D"
+  ro "$SYS"; ro "$APP"
+  say "UNINSTALL=PASS - restart the MMI to close port 22"
+}
+
+status() {
+  [ -f "$D/VERSION" ] && say "installed" || say "not installed"
+  grep -n "$MARK" "$INETD" 2>/dev/null
+  for pf in $SYS/etc/pf*.conf; do say "$(basename $pf): $(count "$MARK begin" "$pf") c75ssh block(s)"; done
+}
+
+case "$1" in
+  install) install "$2";;
+  uninstall) uninstall;;
+  status) status;;
+  *) sed -n '3,14p' "$0";;
+esac
