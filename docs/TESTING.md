@@ -1,0 +1,60 @@
+# Testing in the car
+
+Every step is parked. Engine running (or a charger on the battery) for every write. Telnet or SSH stays
+available even if the MMI screen does not come back, so every step below can be undone from the laptop.
+
+## 0. Before
+
+- `./build.sh` ends with `BUILD=PASS`; `tools/sd.sh /Volumes/CARD` ends with `SD=PASS`.
+- M.I.B. is on the same card (rescue path) and your own backups are on the laptop.
+- CarPlay works on a cable and an Apple Maps route starts. Write down what the cluster shows today
+  during a CarPlay route (photo): that is the baseline.
+
+## 1. Read-only
+
+```
+tools/unit.py c75 check          # expect CHECK=PASS
+tools/unit.py run 'LD_PRELOAD=/fs/sda0/c75cp/libc75cp.so /bin/ls /fs/sda0/c75cp; echo loaded=$?'
+```
+The second line loads the library into a harmless program (RAM only): expect the file list and
+`loaded=0`. It proves QNX accepts the library before anything is installed.
+
+## 2. Install, restart, does everything still work?
+
+```
+tools/unit.py c75 install        # expect INSTALL=PASS
+```
+Restart the MMI. Check: MMI boots normally, radio/media/phone/navigation work, CarPlay connects.
+`tools/unit.py c75 status` should show `attached=1`, `ident_added=1`, `accepted=1`, `start_ok=1`.
+
+If CarPlay does not connect: `tools/unit.py c75 status` (copy the output), then `c75 disable` and
+restart. If the MMI does not come back: `tools/unit.py c75 uninstall` and restart.
+
+## 3. A route, parked
+
+Start an Apple Maps route to somewhere a few turns away. Switch the cluster to its navigation tab.
+Look at the cluster and the HUD, take photos, and run `c75 status`: `rx_5201` and `rx_5202` should rise.
+Then end the route: the cluster and HUD should clear.
+
+Also try: start a factory navigation route (CarPlay must step back), reverse camera, a phone call
+during a route, unplug and replug the iPhone.
+
+## 4. Arrows without a route
+
+```
+tools/unit.py run 'echo 250 13 64 -1 > /fs/tmpfs/c75cp-test'     # right turn in 250 m
+tools/unit.py run 'echo 250 13 192 -1 > /fs/tmpfs/c75cp-test'    # left
+tools/unit.py run 'echo 0 > /fs/tmpfs/c75cp-test'                # clear
+```
+
+## 5. Uninstall and reinstall
+
+```
+tools/unit.py c75 uninstall      # expect UNINSTALL=PASS (byte-for-byte restore, checked)
+```
+Restart, confirm stock behaviour, then install again.
+
+## 6. On the road
+
+Only when you choose to. With `capture=1` the factory arrows are logged to
+`/mnt/ota/c75cp/rgi-capture.log`, which settles any arrow that draws wrong.

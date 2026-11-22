@@ -1,0 +1,135 @@
+# mhi2-c75-carplay
+
+Apple CarPlay turn-by-turn guidance on the factory instrument cluster and head-up display of the
+**Audi A6/A7 C7.5 (4G, 2016–2018)** with **MMI Navigation plus (MIB2 High / MHI2)**, drawn the way the
+factory navigation draws its own: turn arrow, distance to the turn, the street you turn into, and
+trip information. Start a route in Apple Maps on a cabled iPhone and the cluster and HUD follow it.
+
+> **AI disclosure.** This project was built with AI assistance. The code, tests and documentation were
+> written by Claude (Anthropic) in Claude Code, directed by the owner, who tests every step in their own
+> car. Read it and test it yourself before you trust it in yours.
+
+> **Status: not yet car-tested.** Version 0.1.0 is built and passes every test that can run on a
+> computer (native, Java, installer dry runs against a copy of a real unit's files). The first in-car
+> test is next; this note goes away when it has passed. See [docs/TESTING.md](docs/TESTING.md).
+
+> **At your own risk.** This puts native code into the head unit's iPhone process and a bundle into the
+> MMI's Java HMI. It never writes to other control units, flashes firmware or touches licences/coding.
+> A bug can still make CarPlay or the MMI misbehave. Keep a way back: the uninstall below, and
+> [M.I.B.](https://github.com/Mr-MIBonk/M.I.B._More-Incredible-Bash) on an SD card.
+
+## What it shows
+
+| On the cluster / HUD | From CarPlay | Option (default) |
+| --- | --- | --- |
+| Turn arrow: turns, sharp/slight, forks, ramps, roundabouts (with exit direction), U-turns, arrival | yes | `cluster` (1) |
+| Distance to the next turn, in your MMI units (mi/ft or km/m) | yes | always with the arrow |
+| Street you turn into | yes | `street` (1) |
+| Street you are on | yes | `current_street` (1) |
+| Distance to destination | yes | `dest_distance` (1) |
+| Arrival time or remaining time (follows the MMI's own choice) | yes | `trip_time` (auto) |
+| Approach bargraph | derived | `bargraph` (0, experimental) |
+| Arrows instead of the compass while CarPlay navigates | — | `compass_fix` (1) |
+| Lane guidance | yes | not possible: this cluster has no lane display |
+
+It never fights the factory navigation: when the MMI's own navigation guides, CarPlay steps back.
+Waze sends no guidance to cars, so Waze routes show nothing (that is Apple/Waze, not this project).
+Wireless CarPlay adapters drop the guidance data; use a cable.
+
+## Supported
+
+| Firmware (MMI → Setup → Version information) | Status |
+| --- | --- |
+| `MHI2_US_AU57x_K3341`, MU 1426 (North America, final US release) | primary target, first car test pending |
+| `MHI2_ER_AU57x_K3663`, MU 1425 (Europe/RoW) | same iPhone driver layout; untested with this package |
+
+The native part checks the SHA-256 of your iPhone driver and does nothing on any build it does not know.
+Other MHI2 cars and trains: see [docs/PORTING.md](docs/PORTING.md).
+
+## What you will need
+
+- CarPlay already working on the car, on a cable.
+- A way to run commands on the unit: telnet over a **D-Link DUB-E100** USB Ethernet adapter in the
+  MMI's USB port (unit at `172.16.250.248`), or SSH if you have set it up. The telnet root password
+  depends on your firmware train; it is not published here.
+- An SD card, and **M.I.B.** on it as a rescue path.
+- To build: macOS or Linux with `arm-none-eabi-gcc` and binutils (`brew install arm-none-eabi-gcc
+  arm-none-eabi-binutils`), a **JDK 8** (the MMI runs Java 1.4 class files; newer JDKs cannot target
+  them), Python 3 and a C compiler. No QNX SDK and no file from the car are needed to build.
+
+## Build
+
+```
+./build.sh
+```
+
+This runs every test on your computer (iAP2 framing and the identification additions, SHA-256, the
+arrow mapping, the guidance decoder, the options, the stub signatures, and installer dry runs on a fake
+unit) and puts the payload in `out/c75cp/`. `./build.sh --unit DIR` also checks against files collected
+from your own unit.
+
+## Install
+
+Parked, **engine running or a charger on the battery** for every write step.
+
+1. `tools/sd.sh /Volumes/YOURCARD` copies `out/c75cp/` to the card and verifies it. Put the card in SD1.
+2. Connect to the unit and run the read-only check:
+   `tools/unit.py c75 check` (or on the unit: `sh /fs/sda0/c75cp/c75cp.sh check`). Expect `CHECK=PASS`.
+3. `tools/unit.py c75 install`. It verifies the payload, backs up the two files it edits and checks the
+   backups, installs, and checks the result. On any error it puts everything back by itself.
+   Expect `INSTALL=PASS`.
+4. Restart the MMI (hold the volume knob and the upper-right soft key for about 10 s).
+5. Connect the iPhone by cable, start an Apple Maps route, and switch the cluster to its navigation tab.
+
+What changes on the unit:
+
+- new folder `/mnt/app/c75cp/` (library, jar, launcher, options, installer, backups);
+- `/mnt/app/eso/hmi/lsd/lsd.sh`: one block before the Java start line that loads the bundle while the
+  boot guard allows it;
+- `/mnt/system/etc/usblauncher_otg.lua`: `mm-ipod` is started through `mm-ipod-c75.sh` (same arguments);
+- counters and logs in `/mnt/ota/c75cp/` and `/dev/shmem/`.
+
+Not changed: firmware, licences (FEC), coding, the stock bundle list, `iap2.cfg`, any Audi binary.
+
+## Options
+
+`tools/unit.py c75 set street=0` (or `sh /mnt/app/c75cp/c75cp.sh set key=value`). Every option, with
+what it does, is listed in [install/c75cp.conf](install/c75cp.conf). HMI options apply after an MMI
+restart; native (`rg_*`) options at the next iPhone connection.
+
+`c75 disable` / `c75 enable` switch everything off/on without uninstalling (then restart the MMI).
+
+## Uninstall
+
+`tools/unit.py c75 uninstall`, then restart the MMI. Both edited files come back byte-for-byte (checked
+by SHA-1 against the backup taken at install); a copy of the backup stays in `/mnt/ota/c75cp/last-backup`.
+
+## Safety
+
+- **iPhone identification fallback.** If the iPhone ever rejects the accessory's identification with the
+  route-guidance additions, they are dropped for every retry, so the retry is the stock identification.
+- **mm-ipod crash guard.** After three `mm-ipod` starts in a row that never reach an accepted
+  identification, the launcher runs stock `mm-ipod` until the next reboot.
+- **HMI boot guard (safe mode).** `lsd.sh` counts HMI starts with the bundle; after three in a row
+  without the bundle reporting healthy (60 s of running), it stops loading it and writes
+  `/mnt/ota/c75cp/SAFE_MODE`. `c75 status` shows it; `c75 reset-guard` clears it after you fix the cause.
+- **Exact builds only.** The native library acts only on a known driver SHA-256 and re-checks every
+  address in memory first; the installer edits a file only if its anchor line appears exactly once.
+
+## Diagnostics
+
+`tools/unit.py c75 status` shows the native counters (identification, StartRouteGuidanceUpdates,
+messages received) and the tail of both logs. Logs are in RAM (`/dev/shmem/c75cp-*`) and gone after a
+restart. `capture=1` records what the factory navigation draws, to compare or override arrows
+(`rgi-table.txt`, see [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md)). A parked arrow test without a
+route: write `<metres> <arrow shorts>` to `/fs/tmpfs/c75cp-test` (e.g. `echo 250 13 64 -1 > /fs/tmpfs/c75cp-test`).
+
+## Credits and licences
+
+GPL-3.0-or-later. Built on the work of others; see [NOTICE.md](NOTICE.md) for who did what.
+
+## Discussion
+
+Likely limited support, but [discussions](../../discussions) are welcome for sharing findings, other
+firmware and fixes, so owners of other cars can help each other. Fork it and make it yours, within
+the licence.

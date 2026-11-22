@@ -1,0 +1,349 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 ekuka86 (audi-mhi2-carplay-hud, BAPBridge.java: the factory
+ *   ClusterService path, the model-1141 compass fix, view/frame handling, capture idea).
+ * Copyright (C) 2026 mhi2-c75-carplay contributors (this rewrite and its options).
+ *
+ * Draws CarPlay guidance on the C7.5 cluster and factory HUD the way the factory
+ * navigation does. On MHI2 AU57x the cluster and HUD are fed over MOST (KOMO/DDP2)
+ * through the navigation app's ClusterService:
+ *   arrow     ClusterService.updateRGIString(short[])
+ *   distance  DSIResponseContainer.setDistanceToNextManeuver + refreshDistanceToNextManeuver
+ *   street    ClusterService.updateTurnToStreet
+ *   gate      ClusterService.updateRgActive(true)
+ * It never competes with the factory navigation: while that guides, it steps back.
+ */
+package c75.carplay;
+
+import de.audi.tghu.navi.app.Navigation;
+import de.audi.tghu.navi.app.cluster.ClusterService;
+import de.audi.tghu.navi.app.cluster.ClusterViewMode;
+import de.audi.tghu.navi.app.command.DSIResponseContainer;
+import org.dsi.ifc.navigation.DistanceToNextManeuver;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
+import java.util.Hashtable;
+import java.util.StringTokenizer;
+
+public final class ClusterBridge {
+    /** HMI choice model 1141: "the phone is guiding". While it is 1 the cluster shows its compass. */
+    static final int TM_RG_MODEL = 1141;
+    static final int VIEW_ARROW = 1;
+    static final String TEST_FILE = "/fs/tmpfs/c75cp-test";
+
+    private final ClusterService cs;
+    private final Maneuvers maneuvers;
+    private final Hashtable table = new Hashtable();   /* Integer type -> short[] */
+    private final boolean street, currentStreet, destDistance, compassFix, arrowView, frameUpdate, yieldToFactory;
+    private final String tripTime;            /* auto | eta | rtt | off */
+    private final int bargraphStartM, bargraphMax;   /* bargraph off when bargraphMax <= 0 */
+    private String lastCurrentStreet;
+    private long lastTripPush;
+    private boolean owning;
+    private String lastKey = "";
+    private long lastAssert;
+    private int savedView = -1, savedTm = -1;
+
+    ClusterBridge(ClusterService cs, Conf c) {
+        this.cs = cs;
+        maneuvers = new Maneuvers();
+        maneuvers.angleSign = c.num("angle_sign", 1) < 0 ? -1 : 1;
+        street = c.on("street", true);
+        currentStreet = c.on("current_street", true);
+        destDistance = c.on("dest_distance", true);
+        tripTime = c.str("trip_time", "auto");
+        bargraphMax = c.on("bargraph", false) ? c.num("bargraph_max", 100) : 0;
+        bargraphStartM = Math.max(50, c.num("bargraph_start_m", 300));
+        compassFix = c.on("compass_fix", true);
+        arrowView = c.on("arrow_view", false);
+        frameUpdate = c.on("frame_update", false);
+        yieldToFactory = c.on("yield_to_factory", true);
+        loadTable(c.str("rgi_table", "/mnt/app/c75cp/rgi-table.txt"));
+        Log.i("bridge ready: street=" + street + " compass_fix=" + compassFix + " arrow_view=" + arrowView
+            + " frame_update=" + frameUpdate + " angle_sign=" + maneuvers.angleSign + " table=" + table.size()
+            + " current_street=" + currentStreet + " dest_distance=" + destDistance + " trip_time=" + tripTime
+            + " bargraph=" + bargraphMax + "/" + bargraphStartM + "m");
+    }
+
+    static boolean factoryGuiding() {
+        DSIResponseContainer c = DSIResponseContainer.getInstance();
+        return c != null && c.isRgActive();
+    }
+
+    public synchronized void update(RouteGuidance rg) {
+        try {
+            if (yieldToFactory && factoryGuiding() && !owning) return;
+            if (yieldToFactory && factoryGuiding()) {
+                Log.i("factory navigation is guiding: stepping back");
+                owning = false;      /* leave every factory state alone */
+                return;
+            }
+            RouteGuidance.Maneuver m = rg.guiding() ? rg.next() : null;
+            if (m == null) { release("no route"); return; }
+
+            short[] rgi = (short[]) table.get(new Integer(m.type));
+            if (rgi == null) rgi = maneuvers.encode(m);
+
+            if (!owning) {
+                owning = true;
+                lastKey = "";
+                cs.updateRgActive(true);   /* before the first distance: distance shows only when rgActive */
+                Log.i("guiding on cluster/HUD");
+            }
+            String key = Maneuvers.join(rgi);
+            boolean changed = !key.equals(lastKey);
+            long now = System.currentTimeMillis();
+            if (changed) {
+                cs.updateRGIString(rgi);
+                if (frameUpdate) frameChanged();
+                lastKey = key;
+                Log.i("maneuver idx=" + m.index + " type=" + m.type + " exit=" + m.exitAngle + " jt="
+                    + m.junctionType + " side=" + m.drivingSide + " rgi=[" + key + "] " + rg);
+            }
+            if (arrowView) holdArrowView();
+            if (compassFix) holdCompassFlagOff();
+            if (changed || now - lastAssert > 10000) {
+                cs.updateRgActive(true);
+                cs.updateCombiServiceHUDInfo(true);
+                lastAssert = now;
+            }
+            /* distance and street the factory way, after the arrow; the refresh repaints the
+             * navigation frame, which is what copies the arrow into the cluster's DDP2 bank */
+            String st = m.afterRoad;
+            if ((st == null || st.length() == 0)) st = m.description;
+            DistanceToNextManeuver d = new DistanceToNextManeuver();
+            d.showDistance = rg.distNext >= 0;
+            d.distance = rg.distNext < 0 ? 0 : (int) Math.min(rg.distNext, Integer.MAX_VALUE);
+            boolean hasStreet = street && st != null && st.length() > 0;
+            int bar = bargraph(rg.distNext);
+            /* showBargraph gates both the "turn into" street and the bargraph value */
+            d.showBargraph = hasStreet || bar >= 0;
+            d.bargraph = bar;
+            if (hasStreet) cs.updateTurnToStreet(st, false);
+            DSIResponseContainer.getInstance().setDistanceToNextManeuver(d);
+            cs.refreshDistanceToNextManeuver();
+
+            if (currentStreet && rg.road != null && !rg.road.equals(lastCurrentStreet)) {
+                cs.updateCurrentStreet(rg.road);
+                lastCurrentStreet = rg.road;
+            }
+            if (changed || now - lastTripPush > 5000) { pushTrip(rg); lastTripPush = now; }
+        } catch (Throwable t) {
+            Log.e("update", t);
+        }
+    }
+
+    public synchronized void release(String why) {
+        if (!owning) return;
+        owning = false;
+        try {
+            cs.updateRGIString(null);
+            if (!factoryGuiding()) {
+                clearTrip();
+                if (lastCurrentStreet != null) { cs.updateCurrentStreet(""); lastCurrentStreet = null; }
+                DSIResponseContainer.getInstance().setDistanceToNextManeuver(new DistanceToNextManeuver());
+                cs.updateRgActive(false);
+                restoreView();
+                restoreCompassFlag();
+            }
+        } catch (Throwable t) {
+            Log.e("release", t);
+        }
+        Log.i("released cluster/HUD (" + why + ")");
+    }
+
+    public boolean owning() { return owning; }
+
+    /* ---- trip information: arrival time / remaining time / distance to destination ---- */
+    /* The factory calls private ClusterService methods that update both the MMI models and
+     * the cluster (KOMO): updateArrivalTime(valid, epoch ms), updateRemainingTravelTime(valid, ms),
+     * updateDistanceToDestination(metres, <= 0 clears), then flushes travelParametersGroup. */
+
+    int bargraph(long distM) {
+        if (bargraphMax <= 0 || distM < 0 || distM > bargraphStartM) return -1;
+        return (int) ((bargraphMax * distM + bargraphStartM / 2) / bargraphStartM);
+    }
+
+    private void pushTrip(RouteGuidance rg) {
+        boolean eta = useEta();
+        if (!tripTime.equals("off")) {
+            if (eta && rg.eta > 0) callPrivate("updateArrivalTime", true, etaMillis(rg.eta));
+            else if (!eta && rg.timeRemaining >= 0) callPrivate("updateRemainingTravelTime", true, rg.timeRemaining * 1000L);
+        }
+        if (destDistance && rg.distRemaining >= 0) callPrivateInt("updateDistanceToDestination", (int) Math.min(rg.distRemaining, Integer.MAX_VALUE));
+        flushGroup("travelParametersGroup");
+    }
+
+    private void clearTrip() {
+        callPrivate("updateArrivalTime", false, 0);
+        callPrivate("updateRemainingTravelTime", false, 0);
+        callPrivateInt("updateDistanceToDestination", -1);
+        flushGroup("travelParametersGroup");
+    }
+
+    /** iAP2 gives the arrival time as seconds since 1970; accept milliseconds too. */
+    static long etaMillis(long v) { return v > 100000000000L ? v : v * 1000L; }
+
+    /** trip_time=auto follows the factory navigation's own ETA/remaining-time setting. */
+    private boolean useEta() {
+        if (tripTime.equals("eta")) return true;
+        if (tripTime.equals("rtt")) return false;
+        try {
+            Object th = Navigation.class.getMethod("getTripHandler", new Class[0]).invoke(Navigation.getInstance(), new Object[0]);
+            Object td = th.getClass().getMethod("getTripDataAuto", new Class[0]).invoke(th, new Object[0]);
+            return td.getClass().getField("etaModeActive").getBoolean(td);
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    private void callPrivate(String name, boolean valid, long v) {
+        try {
+            java.lang.reflect.Method m = ClusterService.class.getDeclaredMethod(name, new Class[] {Boolean.TYPE, Long.TYPE});
+            m.setAccessible(true);
+            m.invoke(cs, new Object[] {new Boolean(valid), new Long(v)});
+        } catch (Throwable t) {
+            Log.d(name + ": " + t);
+        }
+    }
+
+    private void callPrivateInt(String name, int v) {
+        try {
+            java.lang.reflect.Method m = ClusterService.class.getDeclaredMethod(name, new Class[] {Integer.TYPE});
+            m.setAccessible(true);
+            m.invoke(cs, new Object[] {new Integer(v)});
+        } catch (Throwable t) {
+            Log.d(name + ": " + t);
+        }
+    }
+
+    private void flushGroup(String field) {
+        try {
+            java.lang.reflect.Field f = ClusterService.class.getDeclaredField(field);
+            f.setAccessible(true);
+            Object g = f.get(cs);
+            g.getClass().getMethod("flush", new Class[0]).invoke(g, new Object[0]);
+        } catch (Throwable t) {
+            Log.d("flush " + field + ": " + t);
+        }
+    }
+
+    /* ---- options ---------------------------------------------------------------------- */
+
+    private static de.audi.atip.hmi.modelaccess.ChoiceModelApp tmModel() {
+        try { return Navigation.getFramework().getHMIService().getChoiceModel(TM_RG_MODEL); }
+        catch (Throwable t) { return null; }
+    }
+
+    private void holdCompassFlagOff() {
+        de.audi.atip.hmi.modelaccess.ChoiceModelApp m = tmModel();
+        if (m == null || m.getValue() == 0) return;
+        if (savedTm < 0) savedTm = m.getValue();
+        m.setValue(0);
+        Log.d("model 1141 " + savedTm + " -> 0");
+    }
+
+    private void restoreCompassFlag() {
+        if (savedTm < 0) return;
+        de.audi.atip.hmi.modelaccess.ChoiceModelApp m = tmModel();
+        if (m != null) m.setValue(savedTm);
+        savedTm = -1;
+    }
+
+    private void holdArrowView() {
+        ClusterViewMode vm = cs.getClusterViewMode();
+        if (vm == null || vm.getCurrentViewMode() == VIEW_ARROW) return;
+        if (savedView < 0) savedView = vm.getCurrentViewMode();
+        cs.getClusterInputListener().setFavoredViewMode(VIEW_ARROW, false);
+        Log.i("cluster view " + savedView + " -> arrows");
+    }
+
+    private void restoreView() {
+        if (savedView < 0) return;
+        try { cs.getClusterInputListener().setFavoredViewMode(savedView, true); }
+        catch (Throwable t) { Log.e("restore view", t); }
+        savedView = -1;
+    }
+
+    /** Tell the cluster frame 5 (the arrow) has new content, with the status it asked for. */
+    private void frameChanged() {
+        try {
+            java.lang.reflect.Field f = ClusterService.class.getDeclaredField("combiService");
+            f.setAccessible(true);
+            Object conn = f.get(cs);
+            java.lang.reflect.Field h = conn.getClass().getDeclaredField("frameStatusHandler");
+            h.setAccessible(true);
+            Object fsh = h.get(conn);
+            Class k = fsh.getClass();
+            int st = ((Integer) k.getMethod("getFrameStatusRequest", new Class[] {Integer.TYPE})
+                .invoke(fsh, new Object[] {new Integer(5)})).intValue();
+            if (st >= 0) k.getMethod("updateFrame", new Class[] {Integer.TYPE, Integer.TYPE, Integer.TYPE})
+                .invoke(fsh, new Object[] {new Integer(0), new Integer(5), new Integer(st)});
+        } catch (Throwable t) {
+            Log.d("frame update: " + t);
+        }
+    }
+
+    /* ---- parked test and arrow overrides ------------------------------------------------ */
+
+    /** "/fs/tmpfs/c75cp-test" holding "<metres> <rgi shorts...>" draws once; "0" alone clears. */
+    void pollTestFile() {
+        File f = new File(TEST_FILE);
+        if (!f.exists()) return;
+        BufferedReader r = null;
+        try {
+            r = new BufferedReader(new FileReader(f));
+            StringTokenizer t = new StringTokenizer(r.readLine());
+            int dist = Integer.parseInt(t.nextToken());
+            short[] v = new short[t.countTokens()];
+            for (int i = 0; i < v.length; i++) v[i] = Short.parseShort(t.nextToken());
+            if (factoryGuiding()) { Log.w("test ignored: factory navigation is guiding"); return; }
+            if (v.length == 0) {
+                cs.updateRGIString(null);
+                cs.updateRgActive(false);
+            } else {
+                cs.updateRgActive(true);
+                cs.updateCombiServiceHUDInfo(true);
+                cs.updateRGIString(v);
+                DistanceToNextManeuver d = new DistanceToNextManeuver();
+                d.showDistance = true; d.distance = dist; d.bargraph = -1;
+                DSIResponseContainer.getInstance().setDistanceToNextManeuver(d);
+                cs.refreshDistanceToNextManeuver();
+            }
+            Log.i("test drawn: dist=" + dist + " rgi=[" + Maneuvers.join(v) + "]");
+        } catch (Throwable e) {
+            Log.w("test file: " + e);
+        } finally {
+            if (r != null) try { r.close(); } catch (Throwable ignored) {}
+            f.delete();
+        }
+    }
+
+    private void loadTable(String path) {
+        BufferedReader r = null;
+        try {
+            if (!new File(path).exists()) return;
+            r = new BufferedReader(new FileReader(path));
+            parseTable(r, table);
+        } catch (Throwable e) {
+            Log.w("arrow table " + path + ": " + e);
+        } finally {
+            if (r != null) try { r.close(); } catch (Throwable ignored) {}
+        }
+    }
+
+    /** "<CarPlay maneuver type> <short>..." per line; '#' comments. */
+    static void parseTable(BufferedReader r, Hashtable out) throws java.io.IOException {
+        for (String line; (line = r.readLine()) != null; ) {
+            String s = line.trim();
+            if (s.length() == 0 || s.charAt(0) == '#') continue;
+            StringTokenizer t = new StringTokenizer(s);
+            Integer type = Integer.valueOf(t.nextToken());
+            short[] v = new short[t.countTokens()];
+            for (int i = 0; i < v.length; i++) v[i] = Short.parseShort(t.nextToken());
+            if (v.length > 0) out.put(type, v);
+        }
+    }
+}

@@ -1,0 +1,2 @@
+/* Only dlopen is visible to mm-ipod; everything else stays inside the library. */
+{ global: dlopen; local: *; };

@@ -1,0 +1,11 @@
+out/
+unit/
+*.log
+.DS_Store
+# files collected from a car are Audi/Harman/QNX property: never commit them
+collect-*/
+*.jxe
+lsd.jar
+ipod-drvr-iap2.so
+libairplay.so
+libc.so.3
