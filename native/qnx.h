@@ -54,6 +54,8 @@ int pthread_detach(pthread_t tid);
 unsigned int delay(unsigned int ms);   /* QNX: sleep in milliseconds */
 time_t time(time_t *t);
 int getpid(void);
+int mkdir(const char *path, unsigned int mode);
+void _exit(int status);
 
 int vsnprintf(char *s, size_t n, const char *fmt, va_list ap);
 int snprintf(char *s, size_t n, const char *fmt, ...);

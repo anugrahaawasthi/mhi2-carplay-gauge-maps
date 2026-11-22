@@ -122,7 +122,7 @@ by SHA-1 against the backup taken at install); a copy of the backup stays in `/m
 messages received) and the tail of both logs. Logs are in RAM (`/dev/shmem/c75cp-*`) and gone after a
 restart. `capture=1` records what the factory navigation draws, to compare or override arrows
 (`rgi-table.txt`, see [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md)). A parked arrow test without a
-route: write `<metres> <arrow shorts>` to `/fs/tmpfs/c75cp-test` (e.g. `echo 250 13 64 -1 > /fs/tmpfs/c75cp-test`).
+route: write `<metres> <arrow shorts>` to `/fs/tmpfs/c75cp-test` (e.g. `echo 250 13 192 -1 > /fs/tmpfs/c75cp-test`, a right turn).
 
 ## Credits and licences
 

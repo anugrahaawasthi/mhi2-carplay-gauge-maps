@@ -31,6 +31,12 @@ typedef struct {
     unsigned int got_memcpy;
     unsigned int rx_return;
     unsigned int rx_bl_insn;
+    /* iap2_ctrl_msg_table: one row {group name, messages, count} per message group (msgid >> 8).
+     * Group 0x52 (route guidance) is empty in the stock driver; link_handle_reply then calls
+     * every 0x52xx message "Invalid packet" and the receive buffer is never returned. */
+    unsigned int ctrl_msg_table;
+    /* free receive buffers: an int in the device context (packet_recvlist_pop/push) */
+    unsigned int dev_recv_free;
 } c75_profile;
 
 static const c75_profile C75_PROFILES[] = {
@@ -44,6 +50,7 @@ static const c75_profile C75_PROFILES[] = {
         0x27e7c, 0x12208, 0xa9af0, 0x1e2c4, 0x1f198, 0x1ee00, 0x1165c,
         6, 0xc454, 7, 0xbd48, 22, 0xcb70,
         0xa98fc, 0x125e8, 0xebffc8e7,
+        0xace80, 0x98,
     },
     {
         /* MHI2_ER_AU57x_K3663 MU1425 (A6/A7 C7.5, Europe/RoW). Same size and the same symbol
@@ -56,6 +63,7 @@ static const c75_profile C75_PROFILES[] = {
         0x27e7c, 0x12208, 0xa9af0, 0x1e2c4, 0x1f198, 0x1ee00, 0x1165c,
         6, 0xc454, 7, 0xbd48, 22, 0xcb70,
         0xa98fc, 0x125e8, 0xebffc8e7,
+        0xace80, 0x98,
     },
 };
 

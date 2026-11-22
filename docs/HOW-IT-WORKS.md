@@ -38,6 +38,6 @@ the same calls the factory navigation makes.
 
 `[main element, direction, z-level, side streets...]`, as shorts. Main element codes are the HMI's
 `CombiBAPConstantsNavi.MAIN_ELEMENT_*` (13 turn, 21/22 roundabout, 25 U-turn, 3 arrived, ...).
-Directions are 0..255 for a full turn clockwise from straight ahead (64 right, 192 left). A roundabout
+Directions are 0..255 for a full turn counter-clockwise from straight ahead (192 right, 64 left; car-tested). A roundabout
 puts -128 in the z-level slot. If one maneuver type draws wrong on your car, override it in
-`/mnt/app/c75cp/rgi-table.txt`: one line per CarPlay maneuver type, e.g. `2 13 64 -1` for a right turn.
+`/mnt/app/c75cp/rgi-table.txt`: one line per CarPlay maneuver type, e.g. `2 13 192 -1` for a right turn.

@@ -98,25 +98,25 @@ public final class HostTest {
     static void testManeuvers() {
         Maneuvers mv = new Maneuvers();
         int U = RouteGuidance.UNKNOWN;
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.RIGHT, U, new int[0], 0))), "13 64 -1", "right, no angles");
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.LEFT, U, new int[0], 0))), "13 192 -1", "left");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.RIGHT, U, new int[0], 0))), "13 192 -1", "right, no angles (car-tested: 192 draws right)");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.LEFT, U, new int[0], 0))), "13 64 -1", "left (car-tested: 64 draws left)");
         eq(Maneuvers.join(mv.encode(man(Maneuvers.RIGHT, 90, new int[] {0, 90, -90, 180}, 0))),
-            "13 64 -1 0 -64", "right with side streets (entry and exit dropped)");
+            "13 192 -1 0 64", "right with side streets (entry and exit dropped)");
         eq(Maneuvers.join(mv.encode(man(Maneuvers.ROUNDABOUT_EXIT_1 + 1, 0, new int[] {90, 0, -90}, 0))),
-            "21 0 -128 64 -64", "roundabout, right-hand traffic");
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.ENTER_ROUNDABOUT, 90, new int[0], 1))), "22 64 -128",
+            "21 0 -128 -64 64", "roundabout, right-hand traffic");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.ENTER_ROUNDABOUT, 90, new int[0], 1))), "22 192 -128",
             "roundabout, left-hand traffic");
         eq(Maneuvers.join(mv.encode(man(Maneuvers.U_TURN, U, new int[0], 0))), "25 128 -1", "u-turn");
         eq(Maneuvers.join(mv.encode(man(Maneuvers.ARRIVE_AT_DEST, 45, new int[0], 0))), "3 0 -1", "arrival");
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.HIGHWAY_OFF_RIGHT, U, new int[0], 0))), "15 32 -1", "exit right");
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.OFF_RAMP, -30, new int[0], 0))), "16 235 -1", "off ramp by angle");
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.KEEP_LEFT, U, new int[0], 0))), "19 224 -1", "keep left fork");
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.SHARP_RIGHT, U, new int[0], 0))), "13 96 -1", "sharp right");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.HIGHWAY_OFF_RIGHT, U, new int[0], 0))), "15 224 -1", "exit right");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.OFF_RAMP, -30, new int[0], 0))), "16 21 -1", "off ramp by angle");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.KEEP_LEFT, U, new int[0], 0))), "19 32 -1", "keep left fork");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.SHARP_RIGHT, U, new int[0], 0))), "13 160 -1", "sharp right");
         eq(Maneuvers.join(mv.encode(man(Maneuvers.FOLLOW_ROAD, 30, new int[] {10}, 0))), "11 0 -1", "follow road");
         check(mv.encode(man(Maneuvers.START_ROUTE, U, new int[0], 0)) == null, "start route draws nothing");
         check(mv.encode(man(99, U, new int[0], 0)) == null, "unknown type draws nothing");
         mv.angleSign = -1;
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.RIGHT, -90, new int[0], 0))), "13 64 -1", "angle_sign=-1 flips");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.RIGHT, -90, new int[0], 0))), "13 192 -1", "angle_sign=-1 flips");
     }
 
     static void testStream() throws Exception {

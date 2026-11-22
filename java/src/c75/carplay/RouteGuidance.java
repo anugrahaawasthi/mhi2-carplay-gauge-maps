@@ -89,8 +89,10 @@ public final class RouteGuidance {
         if (p.has(M_EXIT_ANGLE)) m.exitAngle = p.s16(M_EXIT_ANGLE, UNKNOWN);
     }
 
-    /** True while the phone is guiding along a route. */
-    public boolean guiding() { return state == ROUTE_SET || state == REROUTING || state == PROCEED_TO_ROUTE; }
+    /** True while the phone has a route: any state except none/arrived/unknown. A car test
+     *  (K3341, iOS, 2026-11-22) showed state 3 right after a route started, so do not wait
+     *  for exactly ROUTE_SET; next() still needs a real maneuver before anything is drawn. */
+    public boolean guiding() { return state > NO_ROUTE && state != ARRIVED; }
 
     /** The next maneuver to show: the first current one that is a real maneuver. */
     public Maneuver next() {

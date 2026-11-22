@@ -6,7 +6,7 @@
 D=/mnt/app/c75cp
 S=/mnt/ota/c75cp
 P=/dev/shmem/c75cp-mmipod.pending
-if [ -f $D/libc75cp.so ] && [ ! -f $D/disable ] && [ ! -f $S/SAFE_MODE ] && [ ! -f /dev/shmem/c75cp-ident.rejected ]; then
+if [ -f $D/libc75cp.so ] && [ ! -f $D/disable ] && [ ! -f $S/SAFE_MODE ] && [ ! -f /dev/shmem/c75cp-ident.rejected ] && [ ! -f $S/STALLED ]; then
   n=$(cat $P 2>/dev/null)
   case "$n" in [0-9]|[0-9][0-9]) ;; *) n=0;; esac
   if [ $n -lt 3 ]; then

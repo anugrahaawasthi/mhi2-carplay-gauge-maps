@@ -28,14 +28,16 @@
 #define HIDDEN __attribute__((visibility("hidden")))
 
 #define CONF_PATH "/mnt/app/c75cp/c75cp.conf"
-#define LOG_PATH "/dev/shmem/c75cp-native.log"
+#define LOG_PATH "/mnt/ota/c75cp/native.log"           /* flash: survives a restart */
+#define LOG_OLD "/mnt/ota/c75cp/native.log.1"
 #define STATUS_PATH "/dev/shmem/c75cp-native.status"
 #define STREAM_PATH "/dev/shmem/c75cp-rg.stream"
 #define PENDING_PATH "/dev/shmem/c75cp-mmipod.pending"
 #define REJECTED_PATH "/dev/shmem/c75cp-ident.rejected"
+#define STALL_PATH "/mnt/ota/c75cp/STALLED"
 #define DRIVER_DEFAULT "/mnt/app/armle/lib/dll/ipod-drvr-iap2.so"
 
-#define LOG_MAX (256 * 1024)
+#define LOG_MAX (256 * 1024)                    /* then rotated once to .1 */
 #define STREAM_MAX (512 * 1024)
 
 /* ---- configuration (c75cp.conf, key=value) ---------------------------------------- */
@@ -48,7 +50,8 @@ static struct {
     unsigned int max_maneuvers;
     int lanes;
     int trace;              /* log every received control message id */
-} conf = {1, 0x0C75, "Instrument cluster", 1500, 64, 8, 0, 0};
+    int watchdog;           /* end mm-ipod if its receive buffers stay exhausted */
+} conf = {1, 0x0C75, "Instrument cluster", 1500, 64, 8, 0, 0, 1};
 
 /* ---- state -------------------------------------------------------------------------- */
 typedef int (*ident_fn)(void *dev, void *pkt);
@@ -73,13 +76,6 @@ static volatile unsigned int start_at;  /* in worker ticks of 50 ms */
 static char inactive_reason[96] = "not loaded yet";
 
 /* ---- small file helpers ------------------------------------------------------------- */
-static void append_file(const char *path, const char *s, unsigned int n, unsigned int cap)
-{
-    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
-    if (fd < 0) return;
-    if (lseek(fd, 0, 2) < (off_t)cap) write(fd, s, n);
-    close(fd);
-}
 
 static void write_file(const char *path, const char *s)
 {
@@ -104,7 +100,18 @@ static void c75_log(const char *fmt, ...)
     va_end(ap);
     if (n > (int)sizeof b - 2) n = sizeof b - 2;
     b[n++] = '\n';
-    append_file(LOG_PATH, b, n, LOG_MAX);
+    {
+        int fd = open(LOG_PATH, O_WRONLY | O_CREAT | O_APPEND, 0644);
+        if (fd < 0) return;
+        if (lseek(fd, 0, 2) > (off_t)LOG_MAX) {
+            close(fd);
+            rename(LOG_PATH, LOG_OLD);
+            fd = open(LOG_PATH, O_WRONLY | O_CREAT | O_APPEND, 0644);
+            if (fd < 0) return;
+        }
+        write(fd, b, n);
+        close(fd);
+    }
 }
 
 /* ---- config ------------------------------------------------------------------------- */
@@ -139,6 +146,7 @@ static void load_conf(void)
         else if (!strcmp(line, "rg_max_maneuvers")) conf.max_maneuvers = strtoul(eq, 0, 0);
         else if (!strcmp(line, "rg_lanes")) conf.lanes = strtoul(eq, 0, 0) != 0;
         else if (!strcmp(line, "native_trace")) conf.trace = strtoul(eq, 0, 0) != 0;
+        else if (!strcmp(line, "native_watchdog")) conf.watchdog = strtoul(eq, 0, 0) != 0;
         else if (!strcmp(line, "rg_name")) {
             unsigned int i;
             for (i = 0; eq[i] && i < sizeof conf.name - 1; i++) conf.name[i] = eq[i];
@@ -152,6 +160,49 @@ static void load_conf(void)
     if (conf.start_delay_ms > 10000) conf.start_delay_ms = 10000;
 }
 
+/* ---- the driver's receive-buffer pool --------------------------------------------------- */
+static int recv_free_min = -1, group_registered;
+
+static int recv_free(void)
+{
+    void *dev = (void *)g_dev;
+    return (dev && prof) ? *(volatile int *)((char *)dev + prof->dev_recv_free) : -1;
+}
+
+/* Group 0x52 for iap2_ctrl_msg_table: {name, flags, reply-to, parameter names}.
+ * flags 1 = accessory sends, 2 = device sends (as the driver's own groups; never 4 = "reply",
+ * never 0x20 = "disabled"), so link_handle_reply answers "Not a reply" and the receive buffer
+ * goes back to the pool after dispatch. */
+struct c75_msg { const char *name; unsigned short flags, reply; const void *params; };
+_Static_assert(sizeof(struct c75_msg) == 12, "iap2_ctrl_msg_table entries are 12 bytes");
+static const struct c75_msg rg_msgs[5] = {
+    {"StartRouteGuidanceUpdates", 1, 0, 0},
+    {"RouteGuidanceUpdate", 2, 0, 0},
+    {"RouteGuidanceManeuverUpdate", 2, 0, 0},
+    {"StopRouteGuidanceUpdates", 1, 0, 0},
+    {"LaneGuidanceInformation", 2, 0, 0},
+};
+
+static int register_group(void)
+{
+    unsigned int *row = (unsigned int *)(base + prof->ctrl_msg_table + 0x52 * 12);
+    if (row[0] || row[1] || row[2]) {
+        /* someone (another mod) already registered it: only accept an equivalent table */
+        const struct c75_msg *m = (const struct c75_msg *)row[1];
+        unsigned int i;
+        if (!m || row[2] < 3) return -1;
+        for (i = 0; i < row[2]; i++)
+            if (m[i].flags & 0x24) return -1;
+        return 0;
+    }
+    row[1] = (unsigned int)(uintptr_t)rg_msgs;
+    row[0] = (unsigned int)(uintptr_t)"Route Guidance";
+    __sync_synchronize();
+    row[2] = 5;                        /* count last: readers check it first */
+    __sync_synchronize();
+    return 0;
+}
+
 /* ---- status ------------------------------------------------------------------------- */
 static void write_status(void)
 {
@@ -159,10 +210,10 @@ static void write_status(void)
     snprintf(s, sizeof s,
              "attached=%d\nprofile=%s\nreason=%s\nrejected=%d\nident_added=%u\naccepted=%u\n"
              "rejected_seen=%u\nstart_ok=%u\nstart_fail=%u\nrx_5201=%u\nrx_5202=%u\nrx_5204=%u\n"
-             "dropped=%u\ncomponent_id=%u\nlanes=%d\n",
+             "dropped=%u\ncomponent_id=%u\nlanes=%d\nrecv_free=%d\nrecv_free_min=%d\nmsg_group_52=%d\n",
              attached, prof ? prof->name : "-", attached ? "ok" : inactive_reason, rejected,
              n_ident_added, n_accepted, n_rejected_seen, n_start_ok, n_start_fail, n_rx[1], n_rx[2],
-             n_rx[4], n_drop, conf.comp_id, conf.lanes);
+             n_rx[4], n_drop, conf.comp_id, conf.lanes, recv_free(), recv_free_min, group_registered);
     write_file(STATUS_PATH, s);
 }
 
@@ -343,7 +394,7 @@ static void flush_ring(void)
 
 static void *worker(void *arg)
 {
-    unsigned int tick = 0, last_status = 0;
+    unsigned int tick = 0, last_status = 0, zero_ticks = 0;
     (void)arg;
     for (;;) {
         delay(50);
@@ -358,6 +409,21 @@ static void *worker(void *arg)
             start_at = 0;
             if (rc == 0) n_start_ok++; else n_start_fail++;
             c75_log("StartRouteGuidanceUpdates sent rc=%d", rc);
+        }
+        {
+            int f = recv_free();
+            if (f >= 0 && (recv_free_min < 0 || f < recv_free_min)) {
+                recv_free_min = f;
+                c75_log("receive buffers free: %d (new low)", f);
+            }
+            if (f == 0) zero_ticks++; else zero_ticks = 0;
+            if (conf.watchdog && zero_ticks == 200) {        /* 10 s with no free receive buffer */
+                c75_log("WATCHDOG: receive buffers exhausted for 10 s; ending mm-ipod, next start is stock");
+                write_file(REJECTED_PATH, "stalled\n");
+                write_file(STALL_PATH, "receive buffers exhausted\n");
+                write_status();
+                _exit(3);
+            }
         }
         if (tick - last_status >= 40) { last_status = tick; write_status(); }
     }
@@ -399,6 +465,7 @@ static void attach(void *h)
     pthread_t tid;
 
     if (attached || !mod) return;
+    mkdir("/mnt/ota/c75cp", 0755);
     load_conf();
     if (!conf.rg) { snprintf(inactive_reason, sizeof inactive_reason, "rg=0 in c75cp.conf"); goto out; }
     if (dladdr(mod, &info) && info.dli_fname && info.dli_fname[0] == '/') path = info.dli_fname;
@@ -442,6 +509,11 @@ static void attach(void *h)
         snprintf(inactive_reason, sizeof inactive_reason, "memcpy GOT slot holds %#x", *got);
         goto out;
     }
+    if (register_group()) {
+        snprintf(inactive_reason, sizeof inactive_reason, "message group 0x52 already taken by something else");
+        goto out;
+    }
+    group_registered = 1;
     p_blob = (blob_fn)(base + prof->packet_addparam_blob);
     p_pop = (pop_fn)(base + prof->packet_sendlist_pop);
     p_push = (push_fn)(base + prof->packet_sendlist_push);
@@ -461,8 +533,8 @@ static void attach(void *h)
     funcs_entry(prof->ident_gps_idx)[1] = (unsigned int)(uintptr_t)w_gps;
     *got = (unsigned int)(uintptr_t)hook_memcpy;
     __sync_synchronize();
-    c75_log("attached: profile %s base %#x component %u lanes %d", prof->name, (unsigned int)base,
-         conf.comp_id, conf.lanes);
+    c75_log("attached: profile %s base %#x component %u lanes %d, group 0x52 registered, watchdog %d",
+         prof->name, (unsigned int)base, conf.comp_id, conf.lanes, conf.watchdog);
     write_status();
     return;
 out:

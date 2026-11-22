@@ -239,14 +239,15 @@ status() {
   [ -f "$S/SAFE_MODE" ] && say "SAFE MODE: $(cat $S/SAFE_MODE)  (fix the cause, then: sh c75cp.sh reset-guard)"
   say "HMI boot count: $(cat $S/bootcount 2>/dev/null || echo -)"
   [ -f /dev/shmem/c75cp-mmipod.skipped ] && say "mm-ipod: $(cat /dev/shmem/c75cp-mmipod.skipped)"
+  [ -f "$S/STALLED" ] && say "WATCHDOG fired earlier: $(cat $S/STALLED) (mm-ipod runs stock until reset-guard)"
   say "--- native (mm-ipod)"; cat /dev/shmem/c75cp-native.status 2>/dev/null || say "no status yet (connect the iPhone)"
-  tail -5 /dev/shmem/c75cp-native.log 2>/dev/null
-  say "--- HMI bundle"; tail -8 /dev/shmem/c75cp-java.log 2>/dev/null || say "no log yet"
+  tail -8 "$S/native.log" 2>/dev/null
+  say "--- HMI bundle"; tail -8 "$S/java.log" 2>/dev/null || say "no log yet"
   [ -f "$D/c75cp.conf" ] && { say "--- options"; grep -v '^#' "$D/c75cp.conf" | grep '='; }
 }
 
 resetguard() {
-  rm -f "$S/SAFE_MODE" "$S/bootcount" /dev/shmem/c75cp-mmipod.pending /dev/shmem/c75cp-mmipod.skipped /dev/shmem/c75cp-ident.rejected
+  rm -f "$S/SAFE_MODE" "$S/STALLED" "$S/bootcount" /dev/shmem/c75cp-mmipod.pending /dev/shmem/c75cp-mmipod.skipped /dev/shmem/c75cp-ident.rejected
   say "safe mode cleared"
 }
 

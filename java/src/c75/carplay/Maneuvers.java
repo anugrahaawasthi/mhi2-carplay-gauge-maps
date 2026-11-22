@@ -7,10 +7,12 @@ package c75.carplay;
  * The array is the navigation ManeuverDescriptor as shorts: [main element, direction,
  * z-level, side-street directions...]. Main element codes are the MHI2 HMI's own
  * (de.audi.atip.interapp.combi.bap.data.CombiBAPConstantsNavi.MAIN_ELEMENT_*). Directions
- * are 0..255 for a full turn clockwise from straight ahead (64 = right, 128 = back,
- * 192 = left); side streets are the same scale as signed bytes. A roundabout uses -128 in
+ * are 0..255 for a full turn from straight ahead (192 = right, 128 = back,
+ * 64 = left); side streets are the same scale as signed bytes. A roundabout uses -128 in
  * the z-level slot (its entry marker); turns use -1 (no z-level). The layout was decoded
  * from a factory-navigation capture by ekuka86 (audi-mhi2-carplay-hud, GPL-3.0).
+ * Direction runs COUNTER-clockwise: car-tested on a K3341 cluster and HUD, 64 draws a left
+ * turn and 192 a right turn.
  *
  * CarPlay maneuver types are the iAP2 RouteGuidanceManeuverUpdate ManeuverType values.
  */
@@ -36,9 +38,10 @@ public final class Maneuvers {
     /** +1: iAP2 angles grow clockwise (to the right). -1: they grow to the left. */
     public int angleSign = 1;
 
-    /** Degrees (0 ahead, +90 right, -90 left with angleSign=1) to 0..255. */
+    /** Degrees (0 ahead, +90 right, -90 left with angleSign=1) to the cluster's 0..255,
+     *  which counts counter-clockwise (right = 192). */
     int dir(int degrees) {
-        int a = degrees * angleSign;
+        int a = -degrees * angleSign;
         int d = (int) Math.floor(a * 256.0 / 360.0 + 0.5);
         return ((d % 256) + 256) % 256;
     }

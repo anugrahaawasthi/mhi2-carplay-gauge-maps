@@ -10,6 +10,13 @@ available even if the MMI screen does not come back, so every step below can be 
 - CarPlay works on a cable and an Apple Maps route starts. Write down what the cluster shows today
   during a CarPlay route (photo): that is the baseline.
 
+## One USB port? Swap, don't restart
+
+On many C7.5 cars the D-Link adapter and the iPhone share the MMI's USB port. That is fine: the
+status and logs live in `/dev/shmem` (RAM) until the MMI restarts. Install and check over Ethernet,
+swap to the iPhone and test, swap back and read `c75 status`. Do not restart the MMI in between, or
+the logs of the test are gone.
+
 ## 1. Read-only
 
 ```
@@ -42,8 +49,8 @@ during a route, unplug and replug the iPhone.
 ## 4. Arrows without a route
 
 ```
-tools/unit.py run 'echo 250 13 64 -1 > /fs/tmpfs/c75cp-test'     # right turn in 250 m
-tools/unit.py run 'echo 250 13 192 -1 > /fs/tmpfs/c75cp-test'    # left
+tools/unit.py run 'echo 250 13 192 -1 > /fs/tmpfs/c75cp-test'    # right turn in 250 m
+tools/unit.py run 'echo 250 13 64 -1 > /fs/tmpfs/c75cp-test'     # left
 tools/unit.py run 'echo 0 > /fs/tmpfs/c75cp-test'                # clear
 ```
 
