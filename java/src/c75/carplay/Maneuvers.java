@@ -84,8 +84,10 @@ public final class Maneuvers {
                 int a = m.exitAngle != RouteGuidance.UNKNOWN ? m.exitAngle : (lht ? -1 : 1);
                 return a < 0 ? EXIT_LEFT : EXIT_RIGHT;
             }
-            case KEEP_LEFT: case KEEP_RIGHT: return FORK_2;
-            case CHANGE_HIGHWAY: case CHANGE_HIGHWAY_LEFT: case CHANGE_HIGHWAY_RIGHT: return CHANGE_LANE;
+            /* car test 2026-11-22 (K3341 cluster + HUD): FORK_2 draws only with direction 64/192
+             * (a side, not an angle); CHANGE_LANE (12) and FORK_3 (20) draw nothing at all */
+            case KEEP_LEFT: case KEEP_RIGHT: case CHANGE_HIGHWAY_LEFT: case CHANGE_HIGHWAY_RIGHT: return FORK_2;
+            case CHANGE_HIGHWAY: return m.exitAngle != RouteGuidance.UNKNOWN && m.exitAngle != 0 ? FORK_2 : FOLLOW_STREET;
             case NO_TURN: case FOLLOW_ROAD: case ENTER_FERRY: case EXIT_FERRY: case CHANGE_FERRY: return FOLLOW_STREET;
             case LEFT: case RIGHT: case STRAIGHT: case ON_RAMP: case LEFT_AT_END: case RIGHT_AT_END:
             case SHARP_LEFT: case SHARP_RIGHT: case SLIGHT_LEFT: case SLIGHT_RIGHT:
@@ -104,12 +106,17 @@ public final class Maneuvers {
         int deg = m.exitAngle != RouteGuidance.UNKNOWN ? m.exitAngle : defaultDegrees(m.type);
         if (main == ARRIVED || main == FOLLOW_STREET) deg = 0;
         int direction = dir(deg);
+        if (main == FORK_2) {   /* a side: 64 = keep left, 192 = keep right */
+            boolean left = m.type == KEEP_LEFT || m.type == CHANGE_HIGHWAY_LEFT
+                || (m.type == CHANGE_HIGHWAY && m.exitAngle * angleSign < 0);
+            return new short[] {FORK_2, (short) (left ? 64 : 192), NO_Z};
+        }
 
         /* side streets: every other junction arm except the one we take and the one we come from */
         int[] ja = m.junctionAngles == null ? new int[0] : m.junctionAngles;
         short[] side = new short[ja.length];
         int n = 0;
-        if (main == TURN || roundabout || main == FORK_2) {
+        if (main == TURN || roundabout) {
             for (int i = 0; i < ja.length; i++) {
                 int a = ja[i];
                 if (m.exitAngle != RouteGuidance.UNKNOWN && a == m.exitAngle) continue;

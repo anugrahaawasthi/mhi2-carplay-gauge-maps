@@ -137,7 +137,11 @@ public final class HostTest {
         eq(Maneuvers.join(mv.encode(man(Maneuvers.ARRIVE_AT_DEST, 45, new int[0], 0))), "3 0 -1", "arrival");
         eq(Maneuvers.join(mv.encode(man(Maneuvers.HIGHWAY_OFF_RIGHT, U, new int[0], 0))), "15 224 -1", "exit right");
         eq(Maneuvers.join(mv.encode(man(Maneuvers.OFF_RAMP, -30, new int[0], 0))), "16 21 -1", "off ramp by angle");
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.KEEP_LEFT, U, new int[0], 0))), "19 32 -1", "keep left fork");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.KEEP_LEFT, U, new int[0], 0))), "19 64 -1", "keep left fork (car-tested)");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.KEEP_RIGHT, 20, new int[] {-20, 20}, 0))), "19 192 -1", "keep right fork, no side streets");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.CHANGE_HIGHWAY_LEFT, U, new int[0], 0))), "19 64 -1", "change highway left = fork");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.CHANGE_HIGHWAY, 30, new int[0], 0))), "19 192 -1", "change highway by angle");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.CHANGE_HIGHWAY, U, new int[0], 0))), "11 0 -1", "change highway, no side known");
         eq(Maneuvers.join(mv.encode(man(Maneuvers.SHARP_RIGHT, U, new int[0], 0))), "13 160 -1", "sharp right");
         eq(Maneuvers.join(mv.encode(man(Maneuvers.FOLLOW_ROAD, 30, new int[] {10}, 0))), "11 0 -1", "follow road");
         check(mv.encode(man(Maneuvers.START_ROUTE, U, new int[0], 0)) == null, "start route draws nothing");
