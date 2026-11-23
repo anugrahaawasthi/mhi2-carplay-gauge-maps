@@ -76,7 +76,15 @@ install() {
   for pf in $files; do backup_one "$pf" "$(basename $pf)" || { undo; fail "backup $pf"; }; done
   say "PASS originals backed up to $BK (sha1 checked)"
 
-  cp -R "$MIB/usr/." "$D/usr/" || { undo; fail "copy sshd binaries"; }
+  # per folder, file by file: QNX's FAT driver shows a bogus "..." entry that breaks cp -R
+  for sub in bin sbin lib libexec; do
+    mkdir -p "$D/usr/$sub" || { undo; fail "mkdir $sub"; }
+    for f in "$MIB/usr/$sub"/*; do
+      case "$(basename "$f")" in ._*|...|.|..) continue;; esac
+      [ -f "$f" ] && { cp "$f" "$D/usr/$sub/" || { undo; fail "copy $f"; }; }
+    done
+  done
+  [ -f "$D/usr/sbin/sshd" ] && [ -f "$D/usr/bin/ssh-keygen" ] || { undo; fail "sshd binaries missing after copy"; }
   chmod 755 "$D/usr/bin/"* "$D/usr/sbin/"* "$D/usr/libexec/"* 2>/dev/null
   cp "$key" "$D/authorized_keys" && chmod 600 "$D/authorized_keys" || { undo; fail "key"; }
   cat > "$D/sshd_config" <<EOF
@@ -128,8 +136,14 @@ EOF
       echo "$MARK end"
       sed -n "$((n+1)),\$p" "$pf"
     } > "$pf.c75tmp" || { undo; fail "edit $pf"; }
-    if [ -z "$C75_ROOT" ] && ! /mnt/app/armle/sbin/pfctl -n -f "$pf.c75tmp" >/dev/null 2>&1; then
-      rm -f "$pf.c75tmp"; undo; fail "pfctl rejects the edited $(basename $pf); nothing changed"
+    if [ -z "$C75_ROOT" ]; then
+      # the edited file must parse exactly as well as the stock one (pf.ppp0.conf names an
+      # interface the car may not have, so pfctl -n can complain about the stock file too)
+      a=$(/mnt/app/armle/sbin/pfctl -n -f "$pf" 2>&1); ra=$?
+      b=$(/mnt/app/armle/sbin/pfctl -n -f "$pf.c75tmp" 2>&1); rb=$?
+      if [ $rb != 0 ] && { [ $ra = 0 ] || [ "$a" != "$b" ]; }; then
+        rm -f "$pf.c75tmp"; undo; fail "pfctl rejects the edited $(basename $pf): $b"
+      fi
     fi
   done
   for pf in $files; do mv "$pf.c75tmp" "$pf" || { undo; fail "replace $pf"; }; done
