@@ -254,6 +254,9 @@ static int g_auto_show = 0;
 static int g_viewareas = 1;
 static const char *g_viewareas_marker = "/mnt/app/c75map/mibr-carplay111-viewareas.enabled";
 static const char *g_safearea_config_path = "/mnt/app/c75map/mibr-carplay111-safearea.conf";
+/* c75cp: percent (70-250) the cluster display is declared larger than its default physical size;
+ * the iPhone sizes its cluster UI from that, so above 100 = smaller card and text, more map */
+static const char *g_scale_path = "/mnt/app/c75map/mibr-carplay111-scale";
 static const char *g_autoshow_disable_marker = "/mnt/app/c75map/mibr-carplay111-autoshow.disabled";
 static const char *g_url_map_marker = "/mnt/app/c75map/mibr-carplay111-url-map.enabled";
 static const char *g_url_mode_path = "/tmp/mibr-alt111-url-mode";
@@ -3783,6 +3786,20 @@ static void altscreen111_init(void)
     g_width_mm=env_i("ALTSCREEN111_WIDTH_MM",200);
     g_height_mm=env_i("ALTSCREEN111_HEIGHT_MM",
                       g_width>0 ? (200*g_height)/g_width : 74);
+    {   /* c75cp: optional size file, read at every CarPlay start (no config edit needed) */
+        char sv[16];
+        int pct;
+        if (read_trimmed_value(g_scale_path, sv, sizeof(sv)) == 0) {
+            pct = atoi(sv);
+            if (pct >= 70 && pct <= 250) {
+                g_width_mm = g_width_mm * pct / 100;
+                g_height_mm = g_height_mm * pct / 100;
+                logf_u2("c75cp: cluster display declared %d%% larger: %dx%d mm", pct, g_width_mm, g_height_mm);
+            } else {
+                logf_u2("c75cp: %s holds %s, not 70-250; default size", g_scale_path, sv);
+            }
+        }
+    }
     g_fps=env_i("ALTSCREEN111_FPS",30);
     /*
      * Reference IRC does not prove startup showUI/forceKeyFrame. Ignore the
