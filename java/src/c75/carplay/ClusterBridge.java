@@ -38,7 +38,8 @@ public final class ClusterBridge {
     private final Hashtable table = new Hashtable();   /* Integer type -> short[] */
     private final boolean street, currentStreet, destDistance, compassFix, arrowView, frameUpdate, yieldToFactory;
     private final String tripTime;            /* auto | eta | rtt | off */
-    private final int bargraphStartM, bargraphMax;   /* bargraph off when bargraphMax <= 0 */
+    private final int bargraphMax;                    /* bargraph off when <= 0 */
+    private final long bargraphStartM, bargraphCapM;
     private final boolean bargraphAdaptive;
     private String lastCurrentStreet;
     private long lastTripPush;
@@ -56,7 +57,8 @@ public final class ClusterBridge {
         destDistance = c.on("dest_distance", true);
         tripTime = c.str("trip_time", "auto");
         bargraphMax = c.on("bargraph", true) ? Math.min(254, c.num("bargraph_max", 254)) : 0;
-        bargraphStartM = Math.max(50, c.num("bargraph_start_m", 400));
+        bargraphStartM = Math.max(30, c.meters("bargraph_start", 402));       /* 0.25 mi */
+        bargraphCapM = Math.max(bargraphStartM, c.meters("bargraph_max_start", 1609)); /* 1 mi */
         bargraphAdaptive = c.on("bargraph_follow_phone", true);
         compassFix = c.on("compass_fix", true);
         arrowView = c.on("arrow_view", true);
@@ -120,7 +122,7 @@ public final class ClusterBridge {
             d.showDistance = dist >= 0;
             d.distance = dist < 0 ? 0 : (int) Math.min(dist, Integer.MAX_VALUE);
             boolean hasStreet = street && st != null && st.length() > 0;
-            int bar = (m.index == firstCurrent(rg)) ? bargraph(dist, rg.prepareDist) : bargraph(dist, -1);
+            int bar = (m.index == firstCurrent(rg)) ? bargraph(dist, rg.executeDist) : bargraph(dist, -1);
             /* showBargraph gates both the "turn into" street and the bargraph value */
             d.showBargraph = hasStreet || bar >= 0;
             d.bargraph = bar;
@@ -168,9 +170,10 @@ public final class ClusterBridge {
 
     /** Bar value for the cluster/HUD (car test: the cell takes 0..254, 255 = invalid; it is
      *  full at the start and empties at the maneuver). The start is where the phone itself
-     *  began preparing for this maneuver (ManeuverState PREPARE), else bargraph_start_m. */
-    int bargraph(long distM, long prepareDist) {
-        long start = (bargraphAdaptive && prepareDist > 0) ? prepareDist : bargraphStartM;
+     *  said "execute" for this maneuver, never more than bargraph_max_start; without that,
+     *  bargraph_start. */
+    int bargraph(long distM, long executeDist) {
+        long start = (bargraphAdaptive && executeDist > 0) ? Math.min(executeDist, bargraphCapM) : bargraphStartM;
         return barValue(bargraphMax, start, distM);
     }
 

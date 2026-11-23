@@ -109,16 +109,21 @@ public final class HostTest {
         gm.applyManeuver(params(p(1, u16(2)) + p(3, u8(Maneuvers.RIGHT))));
         check(gm.distanceTo((RouteGuidance.Maneuver) gm.maneuvers.get(new Integer(2))) == 4, "unknown gap: no guess");
 
-        /* bar start follows the phone's PREPARE point for the current maneuver */
+        /* bar start follows the phone's EXECUTE point for the current maneuver */
         RouteGuidance pr = new RouteGuidance();
-        pr.applyUpdate(params(p(1, u8(1)) + p(2, u8(0)) + p(10, u32(2000)) + p(13, u16(4))));
-        check(pr.prepareDist == -1, "no prepare yet");
-        pr.applyUpdate(params(p(2, u8(2)) + p(10, u32(800))));
-        check(pr.prepareDist == 800, "prepare distance remembered");
-        pr.applyUpdate(params(p(2, u8(3)) + p(10, u32(100))));
-        check(pr.prepareDist == 800, "kept through execute");
-        pr.applyUpdate(params(p(2, u8(0)) + p(10, u32(3000)) + p(13, u16(5))));
-        check(pr.prepareDist == -1, "new maneuver forgets it");
+        pr.applyUpdate(params(p(1, u8(1)) + p(2, u8(2)) + p(10, u32(2000)) + p(13, u16(4))));
+        check(pr.executeDist == -1, "prepare is not execute");
+        pr.applyUpdate(params(p(2, u8(3)) + p(10, u32(804))));
+        check(pr.executeDist == 804, "execute distance remembered");
+        pr.applyUpdate(params(p(10, u32(100))));
+        check(pr.executeDist == 804, "kept while approaching");
+        pr.applyUpdate(params(p(2, u8(1)) + p(10, u32(4988)) + p(13, u16(5))));
+        check(pr.executeDist == -1, "new maneuver forgets it");
+        check(Conf.parseMeters("0.5mi", -1) == 805, "miles");
+        check(Conf.parseMeters("1300ft", -1) == 396, "feet");
+        check(Conf.parseMeters("0.8 km", -1) == 800, "km with a space");
+        check(Conf.parseMeters("400", -1) == 400, "bare number = metres");
+        check(Conf.parseMeters("lots", -1) == -1 && Conf.parseMeters("3 parsecs", -1) == -1, "junk");
 
         /* Google Maps parked (car test): no distance to the next maneuver at all -> show none */
         RouteGuidance nd = new RouteGuidance();
