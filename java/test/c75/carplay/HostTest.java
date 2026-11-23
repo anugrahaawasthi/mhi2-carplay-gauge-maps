@@ -216,6 +216,7 @@ public final class HostTest {
         check(ClusterBridge.barValue(254, 400, 0) == 0, "bar empty at the turn");
         check(ClusterBridge.barValue(254, 400, 401) == -1, "no bar before the start");
         check(ClusterBridge.barValue(0, 400, 100) == -1, "bar off");
+        check(Conf.parseMeters("2mi", -1) == 3219, "2 mi cap in metres");
     }
 
     static void testTable() throws Exception {
