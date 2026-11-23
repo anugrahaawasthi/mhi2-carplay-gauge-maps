@@ -109,6 +109,17 @@ public final class HostTest {
         gm.applyManeuver(params(p(1, u16(2)) + p(3, u8(Maneuvers.RIGHT))));
         check(gm.distanceTo((RouteGuidance.Maneuver) gm.maneuvers.get(new Integer(2))) == 4, "unknown gap: no guess");
 
+        /* bar start follows the phone's PREPARE point for the current maneuver */
+        RouteGuidance pr = new RouteGuidance();
+        pr.applyUpdate(params(p(1, u8(1)) + p(2, u8(0)) + p(10, u32(2000)) + p(13, u16(4))));
+        check(pr.prepareDist == -1, "no prepare yet");
+        pr.applyUpdate(params(p(2, u8(2)) + p(10, u32(800))));
+        check(pr.prepareDist == 800, "prepare distance remembered");
+        pr.applyUpdate(params(p(2, u8(3)) + p(10, u32(100))));
+        check(pr.prepareDist == 800, "kept through execute");
+        pr.applyUpdate(params(p(2, u8(0)) + p(10, u32(3000)) + p(13, u16(5))));
+        check(pr.prepareDist == -1, "new maneuver forgets it");
+
         /* Google Maps parked (car test): no distance to the next maneuver at all -> show none */
         RouteGuidance nd = new RouteGuidance();
         nd.applyUpdate(params(p(1, u8(1)) + p(7, u32(4184)) + p(13, u16(1))));
@@ -195,6 +206,11 @@ public final class HostTest {
         check(ClusterBridge.etaMillis(1800000000L) == 1800000000000L, "eta seconds -> ms");
         check(ClusterBridge.etaMillis(1800000000000L) == 1800000000000L, "eta already ms");
         check(ClusterBridge.arrival(1000000L, 360) == 1360000L, "arrival = car clock + remaining");
+        check(ClusterBridge.barValue(254, 400, 400) == 254, "bar full at the start");
+        check(ClusterBridge.barValue(254, 400, 200) == 127, "bar half way");
+        check(ClusterBridge.barValue(254, 400, 0) == 0, "bar empty at the turn");
+        check(ClusterBridge.barValue(254, 400, 401) == -1, "no bar before the start");
+        check(ClusterBridge.barValue(0, 400, 100) == -1, "bar off");
     }
 
     static void testTable() throws Exception {

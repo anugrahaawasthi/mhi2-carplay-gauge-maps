@@ -37,6 +37,11 @@ public final class RouteGuidance {
 
     public int state = -1;
     public int maneuverState = -1;
+    /** ManeuverState values: the phone's own stages towards the next maneuver */
+    public static final int MS_CONTINUE = 0, MS_INITIAL = 1, MS_PREPARE = 2, MS_EXECUTE = 3;
+    /** Distance (m) to the first current maneuver when the phone entered PREPARE for it; -1 unknown */
+    public long prepareDist = -1;
+    private int prepareFor = -1;
     public String road, destination, source;
     public long distNext = -1, distRemaining = -1;
     public long eta = -1, timeRemaining = -1;     /* seconds since 1970, seconds */
@@ -51,6 +56,7 @@ public final class RouteGuidance {
         state = -1; maneuverState = -1; road = destination = source = distNextStr = null;
         distNext = distRemaining = eta = timeRemaining = -1; distNextUnits = -1; current = new int[0]; maneuverCount = -1;
         maneuvers.clear();
+        prepareDist = -1; prepareFor = -1;
     }
 
     public void applyUpdate(Params p) {
@@ -72,6 +78,9 @@ public final class RouteGuidance {
             if (maneuverCount == 0) maneuvers.clear();
         }
         if (state == NO_ROUTE) maneuvers.clear();
+        int first = current.length > 0 ? current[0] : -1;
+        if (first != prepareFor) { prepareFor = first; prepareDist = -1; }   /* new maneuver */
+        if (prepareDist < 0 && maneuverState == MS_PREPARE && distNext > 0) prepareDist = distNext;
     }
 
     public void applyManeuver(Params p) {

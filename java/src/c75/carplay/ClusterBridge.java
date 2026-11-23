@@ -39,6 +39,7 @@ public final class ClusterBridge {
     private final boolean street, currentStreet, destDistance, compassFix, arrowView, frameUpdate, yieldToFactory;
     private final String tripTime;            /* auto | eta | rtt | off */
     private final int bargraphStartM, bargraphMax;   /* bargraph off when bargraphMax <= 0 */
+    private final boolean bargraphAdaptive;
     private String lastCurrentStreet;
     private long lastTripPush;
     private boolean owning;
@@ -54,8 +55,9 @@ public final class ClusterBridge {
         currentStreet = c.on("current_street", true);
         destDistance = c.on("dest_distance", true);
         tripTime = c.str("trip_time", "auto");
-        bargraphMax = c.on("bargraph", false) ? c.num("bargraph_max", 100) : 0;
-        bargraphStartM = Math.max(50, c.num("bargraph_start_m", 300));
+        bargraphMax = c.on("bargraph", true) ? Math.min(254, c.num("bargraph_max", 254)) : 0;
+        bargraphStartM = Math.max(50, c.num("bargraph_start_m", 400));
+        bargraphAdaptive = c.on("bargraph_follow_phone", true);
         compassFix = c.on("compass_fix", true);
         arrowView = c.on("arrow_view", true);
         frameUpdate = c.on("frame_update", false);
@@ -118,7 +120,7 @@ public final class ClusterBridge {
             d.showDistance = dist >= 0;
             d.distance = dist < 0 ? 0 : (int) Math.min(dist, Integer.MAX_VALUE);
             boolean hasStreet = street && st != null && st.length() > 0;
-            int bar = bargraph(dist);
+            int bar = (m.index == firstCurrent(rg)) ? bargraph(dist, rg.prepareDist) : bargraph(dist, -1);
             /* showBargraph gates both the "turn into" street and the bargraph value */
             d.showBargraph = hasStreet || bar >= 0;
             d.bargraph = bar;
@@ -157,14 +159,24 @@ public final class ClusterBridge {
 
     public boolean owning() { return owning; }
 
+    private static int firstCurrent(RouteGuidance rg) { return rg.current.length > 0 ? rg.current[0] : -1; }
+
     /* ---- trip information: arrival time / remaining time / distance to destination ---- */
     /* The factory calls private ClusterService methods that update both the MMI models and
      * the cluster (KOMO): updateArrivalTime(valid, epoch ms), updateRemainingTravelTime(valid, ms),
      * updateDistanceToDestination(metres, <= 0 clears), then flushes travelParametersGroup. */
 
-    int bargraph(long distM) {
-        if (bargraphMax <= 0 || distM < 0 || distM > bargraphStartM) return -1;
-        return (int) ((bargraphMax * distM + bargraphStartM / 2) / bargraphStartM);
+    /** Bar value for the cluster/HUD (car test: the cell takes 0..254, 255 = invalid; it is
+     *  full at the start and empties at the maneuver). The start is where the phone itself
+     *  began preparing for this maneuver (ManeuverState PREPARE), else bargraph_start_m. */
+    int bargraph(long distM, long prepareDist) {
+        long start = (bargraphAdaptive && prepareDist > 0) ? prepareDist : bargraphStartM;
+        return barValue(bargraphMax, start, distM);
+    }
+
+    static int barValue(int max, long startM, long distM) {
+        if (max <= 0 || startM <= 0 || distM < 0 || distM > startM) return -1;
+        return (int) ((max * distM + startM / 2) / startM);
     }
 
     private void pushTrip(RouteGuidance rg) {

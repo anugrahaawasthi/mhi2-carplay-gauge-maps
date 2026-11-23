@@ -28,7 +28,7 @@ trip information. Start a route in Apple Maps on a cabled iPhone and the cluster
 | Street you are on | yes | `current_street` (1) |
 | Distance to destination | yes | `dest_distance` (1) |
 | Arrival time or remaining time (follows the MMI's own choice) | yes | `trip_time` (auto) |
-| Approach bargraph | derived | `bargraph` (0, experimental) |
+| Approach bargraph (cluster and HUD), starting where the iPhone prepares you | derived | `bargraph` (1) |
 | Arrows instead of the compass while CarPlay navigates | — | `compass_fix` (1) |
 | Cluster switches to its arrow view while CarPlay guides | — | `arrow_view` (1) |
 | Lane guidance | yes | not possible: this cluster has no lane display |
