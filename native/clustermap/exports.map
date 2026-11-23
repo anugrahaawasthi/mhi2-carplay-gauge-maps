@@ -1,0 +1,14 @@
+/* The functions dio_manager must reach in this library instead of libairplay's; everything
+ * else stays inside it, so nothing of ours can shadow a symbol of the unit's libraries. */
+{
+  global:
+    AES_CBCFrame_Init;
+    AirPlayCopyServerInfo;
+    AirPlayReceiverSessionControl;
+    AirPlayReceiverSessionPlatformControl;
+    AirPlayReceiverSessionSetNightMode;
+    AirPlayReceiverSessionSetup;
+    AirPlayReceiverSessionStart;
+    AirPlayReceiverSessionTearDown;
+  local: *;
+};

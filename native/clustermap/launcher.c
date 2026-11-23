@@ -25,8 +25,9 @@
 #include <spawn.h>
 #endif
 
-#define SUPERVISOR "/mnt/app/eso/lib/gal_dualscreen/carplay_cluster.sh"
-#define LAUNCH_LOG "/tmp/carplay_cluster.log"
+/* c75cp: our folder; started by the hook (c75_launcher_start) only in clustermap=on */
+#define SUPERVISOR "/mnt/app/c75cp/map/clustermap.sh"
+#define LAUNCH_LOG "/tmp/c75cp-clustermap.log"
 
 static pid_t g_child = -1;
 
@@ -39,8 +40,7 @@ static void *reaper(void *arg)
     return NULL;
 }
 
-__attribute__((constructor))
-static void carplay_launcher_start(void)
+void c75_launcher_start(void)
 {
     char owner[24];
     char *argv[4];
@@ -54,9 +54,8 @@ static void carplay_launcher_start(void)
     pthread_attr_t attr;
     int log_fd, null_fd;
 
-    if (getenv("CLUSTERMAP_CARPLAY_OWNER") != NULL) return;
+    /* c75cp: the hook's constructor already checked and set CLUSTERMAP_CARPLAY_OWNER */
     (void)snprintf(owner, sizeof owner, "%ld", (long)getpid());
-    (void)setenv("CLUSTERMAP_CARPLAY_OWNER", owner, 1);
     if (access(SUPERVISOR, R_OK) != 0) return;
 
     argv[0] = (char *)"ksh";

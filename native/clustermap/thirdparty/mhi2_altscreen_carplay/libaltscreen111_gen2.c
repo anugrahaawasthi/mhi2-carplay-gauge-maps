@@ -19,6 +19,8 @@
 #include <time.h>
 #include <unistd.h>
 #include "alt111.h"
+#include <dlfcn.h>
+#include "../../c75gate.h"   /* c75cp: modes, guards, identity, persistent log */
 
 #ifndef MAP_ANON
 #define MAP_ANON MAP_ANONYMOUS
@@ -247,13 +249,13 @@ static int g_height = 376;
 static int g_width_mm = 200;
 static int g_height_mm = 74;
 static int g_fps = 30;
-static const char *g_fps_override_path = "/mnt/app/root/mibr-carplay111-fps";
+static const char *g_fps_override_path = "/mnt/app/c75cp/map/mibr-carplay111-fps";
 static int g_auto_show = 0;
 static int g_viewareas = 1;
-static const char *g_viewareas_marker = "/mnt/app/root/mibr-carplay111-viewareas.enabled";
-static const char *g_safearea_config_path = "/mnt/app/root/mibr-carplay111-safearea.conf";
-static const char *g_autoshow_disable_marker = "/mnt/app/root/mibr-carplay111-autoshow.disabled";
-static const char *g_url_map_marker = "/mnt/app/root/mibr-carplay111-url-map.enabled";
+static const char *g_viewareas_marker = "/mnt/app/c75cp/map/mibr-carplay111-viewareas.enabled";
+static const char *g_safearea_config_path = "/mnt/app/c75cp/map/mibr-carplay111-safearea.conf";
+static const char *g_autoshow_disable_marker = "/mnt/app/c75cp/map/mibr-carplay111-autoshow.disabled";
+static const char *g_url_map_marker = "/mnt/app/c75cp/map/mibr-carplay111-url-map.enabled";
 static const char *g_url_mode_path = "/tmp/mibr-alt111-url-mode";
 /*
  * Runtime navigation composition controls.
@@ -264,17 +266,20 @@ static const char *g_url_mode_path = "/tmp/mibr-alt111-url-mode";
  * persistent operation.  instructioncard is intentionally kept query-free,
  * matching observed Apple Simulator behaviour.
  */
-static const char *g_nav_query_enable_marker = "/mnt/app/root/mibr-carplay111-nav-query.enabled";
-static const char *g_nav_surface_path = "/mnt/app/root/mibr-carplay111-nav.surface";
-static const char *g_nav_eta_path = "/mnt/app/root/mibr-carplay111-nav.showETA";
-static const char *g_nav_speed_path = "/mnt/app/root/mibr-carplay111-nav.showSpeedLimit";
-static const char *g_nav_compass_path = "/mnt/app/root/mibr-carplay111-nav.showCompass";
-static const char *g_nav_maneuver_path = "/mnt/app/root/mibr-carplay111-nav.maneuverLayout";
-static const char *g_bit26_on_marker = "/mnt/app/root/mibr-carplay111-bit26.force-on";
-static const char *g_bit26_off_marker = "/mnt/app/root/mibr-carplay111-bit26.force-off";
+static const char *g_nav_query_enable_marker = "/mnt/app/c75cp/map/mibr-carplay111-nav-query.enabled";
+static const char *g_nav_surface_path = "/mnt/app/c75cp/map/mibr-carplay111-nav.surface";
+static const char *g_nav_eta_path = "/mnt/app/c75cp/map/mibr-carplay111-nav.showETA";
+static const char *g_nav_speed_path = "/mnt/app/c75cp/map/mibr-carplay111-nav.showSpeedLimit";
+static const char *g_nav_compass_path = "/mnt/app/c75cp/map/mibr-carplay111-nav.showCompass";
+static const char *g_nav_maneuver_path = "/mnt/app/c75cp/map/mibr-carplay111-nav.maneuverLayout";
+static const char *g_bit26_on_marker = "/mnt/app/c75cp/map/mibr-carplay111-bit26.force-on";
+static const char *g_bit26_off_marker = "/mnt/app/c75cp/map/mibr-carplay111-bit26.force-off";
 static char g_alt_uuid[96] = ALT_UUID_DEFAULT;
 static char g_alt_url[160] = ALT_URL_DEFAULT;
 static const char *g_log_path = "/tmp/altscreen111.log";
+/* c75cp: clustermap mode for this dio_manager (c75gate.h); OFF until the constructor decides */
+static int g_c75_mode = C75_MAP_OFF;
+static int c75_advertise(void) { return g_c75_mode == C75_MAP_ON; }
 static const char *g_state_path = "/tmp/mibr-carplay111.state";
 static const char *g_heartbeat_path = "/tmp/mibr-carplay111.heartbeat";
 static const char *g_capture_status_path = "/tmp/mibr-alt111-capture.status";
@@ -310,7 +315,7 @@ static const char *g2_diag_keyframe_marker = "/tmp/mibr-alt111-keyframe-only";
 static const char *g2_resync_enable_marker = "/tmp/mibr-alt111-resync.enabled";
 static const char *g2_resync_arm_marker = "/tmp/mibr-alt111-resync-arm";
 static const char *g2_d2_enable_marker = "/tmp/mibr-alt111-keyframe-policy.enabled";
-static const char *g2_d2_persist_marker = "/mnt/app/root/mibr-alt111-keyframe-policy.enabled";
+static const char *g2_d2_persist_marker = "/mnt/app/c75cp/map/mibr-alt111-keyframe-policy.enabled";
 
 #define G2_D2_EVENT_DELAY_MS 250u
 #define G2_D2_MIN_GAP_MS 1000u
@@ -361,6 +366,7 @@ static void logf_u2(const char *fmt, ...)
     buf[n++] = '\n';
     fd = open(g_log_path, O_WRONLY | O_CREAT | O_APPEND, 0644);
     if (fd >= 0) { (void)write(fd, buf, (size_t)n); close(fd); }
+    if (g_c75_mode != C75_MAP_OFF) c75_map_persist(buf, (size_t)n);   /* c75cp */
 }
 
 static uint64_t monotonic_ms(void)
@@ -447,6 +453,7 @@ static void publish_state(const char *state)
     int fd;
     size_t n;
     if (!state) return;
+    if (strcmp(state, "streaming") == 0) c75_map_streaming();   /* c75cp: bad-session guard */
     fd = open(g_state_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd >= 0) {
         n = strlen(state);
@@ -865,6 +872,13 @@ static CFArrayRef get_streams(CFDictionaryRef d)
     p_CFRelease(k);
     return a;
 }
+
+/* c75cp: the stock rule (AirPlayReceiverSessionTearDown @0x22b24 in libairplay 857735): no
+ * request, no "streams" array or an empty one tears down the WHOLE session. The upstream
+ * hook treated only request == NULL as whole-session, which kept a dead session (and its
+ * workers) alive into the next SETUP: the Audi K3346 black-screen log shows exactly that
+ * case ("TEARDOWN entry request=dict ... main110=0 otherStreams=0"). */
+static int c75_full_teardown(CFDictionaryRef request);
 
 static int contains_stream_type(CFDictionaryRef request, int wanted)
 {
@@ -2236,7 +2250,7 @@ CFDictionaryRef AirPlayCopyServerInfo(AirPlayReceiverSessionRef session, CFArray
     CFStringRef kdisplays=NULL;
     CFArrayRef old=NULL;
     CFMutableArrayRef displays=NULL;
-    int advertised_fps=current_advertised_fps();
+    int advertised_fps;
 
     if(!g_real_serverinfo)g_real_serverinfo=(fn_serverinfo_t)sym_next("AirPlayCopyServerInfo");
     if(!g_real_serverinfo){
@@ -2245,7 +2259,8 @@ CFDictionaryRef AirPlayCopyServerInfo(AirPlayReceiverSessionRef session, CFArray
         return NULL;
     }
     base=g_real_serverinfo(session,properties,mac,outErr);
-    if(!g_enabled||!base)return base;
+    if(!g_enabled||!base||!c75_advertise())return base;   /* c75cp: passive advertises nothing */
+    advertised_fps=current_advertised_fps();
 
     info=dict_clone(base);
     if(!info)return base;
@@ -3143,6 +3158,7 @@ static int install_arm_hook(void *target, void *replacement, void **trampoline, 
 static OSStatus call_stock_setup(AirPlayReceiverSessionRef s, CFDictionaryRef request, CFDictionaryRef *outResponse)
 {
     fn_setup_t fn = g_setup_trampoline ? g_setup_trampoline : g_real_setup;
+    if(!fn) fn = g_real_setup = (fn_setup_t)sym_next("AirPlayReceiverSessionSetup");   /* c75cp: fail-closed */
     if(!fn){
         logf_u2("FATAL no stock SessionSetup delegate");
         return -1;
@@ -3153,6 +3169,7 @@ static OSStatus call_stock_setup(AirPlayReceiverSessionRef s, CFDictionaryRef re
 static OSStatus call_stock_start(AirPlayReceiverSessionRef s, void *info)
 {
     fn_start_t fn = g_start_trampoline ? g_start_trampoline : g_real_start;
+    if(!fn) fn = g_real_start = (fn_start_t)sym_next("AirPlayReceiverSessionStart");   /* c75cp: fail-closed */
     if(!fn){
         logf_u2("FATAL no stock SessionStart delegate");
         return -1;
@@ -3163,6 +3180,7 @@ static OSStatus call_stock_start(AirPlayReceiverSessionRef s, void *info)
 static void call_stock_teardown(AirPlayReceiverSessionRef s, CFDictionaryRef request, OSStatus reason, Boolean *outDone)
 {
     fn_teardown_t fn = g_teardown_trampoline ? g_teardown_trampoline : g_real_teardown;
+    if(!fn) fn = g_real_teardown = (fn_teardown_t)sym_next("AirPlayReceiverSessionTearDown");   /* c75cp: fail-closed */
     if(!fn){
         logf_u2("FATAL no stock SessionTearDown delegate");
         if(outDone)*outDone=1;
@@ -3178,6 +3196,7 @@ static OSStatus call_stock_session_control(AirPlayReceiverSessionRef session, ui
 {
     fn_session_control_t fn=g_session_control_trampoline?
         g_session_control_trampoline:g_real_session_control;
+    if(!fn) fn = g_real_session_control = (fn_session_control_t)sym_next("AirPlayReceiverSessionControl");   /* c75cp */
     if(!fn){
         logf_u2("FATAL no stock SessionControl delegate");
         return -1;
@@ -3209,6 +3228,7 @@ static CFMutableDictionaryRef modes_without_phone_route(CFDictionaryRef params)
     int changed=0;
 
     if(!params || access(MIBR_HIDE_NAV_MARKER,F_OK)!=0) return NULL;
+    return NULL;   /* c75cp: never hide the iPhone's route; c75cp shows it on the cluster/HUD */
     if(!p_CFGetTypeID || !p_CFDictionaryGetTypeID || !p_CFArrayGetTypeID ||
        !p_CFDictionaryGetInt64 || !p_CFDictionarySetInt64 || !p_CFArrayCreateMutable) return NULL;
     if(p_CFGetTypeID((CFTypeRef)params)!=p_CFDictionaryGetTypeID()) return NULL;
@@ -3338,6 +3358,9 @@ OSStatus AirPlayReceiverSessionControl(AirPlayReceiverSessionRef session, uint32
                                        CFStringRef command, CFTypeRef qualifier,
                                        CFDictionaryRef params, CFDictionaryRef *outParams)
 {
+    /* c75cp: hook not enabled (off, verify, inert, unknown build, init failure): exactly stock.
+     * The mibr_* handlers use CoreFoundation pointers that are only resolved when enabled. */
+    if(!g_enabled) return call_stock_session_control(session,flags,command,qualifier,params,outParams);
     return mibr_session_control(session,flags,command,qualifier,params,outParams);
 }
 
@@ -3347,6 +3370,7 @@ static OSStatus call_stock_platform_control(AirPlayReceiverSessionRef session, u
 {
     fn_platform_control_t fn=g_platform_control_trampoline?
         g_platform_control_trampoline:g_real_platform_control;
+    if(!fn) fn = g_real_platform_control = (fn_platform_control_t)sym_next("AirPlayReceiverSessionPlatformControl");   /* c75cp */
     if(!fn){
         logf_u2("FATAL no stock PlatformControl delegate");
         return -1;
@@ -3405,6 +3429,7 @@ OSStatus AirPlayReceiverSessionPlatformControl(AirPlayReceiverSessionRef session
                                                CFStringRef command, CFTypeRef qualifier,
                                                CFDictionaryRef params, CFDictionaryRef *outParams)
 {
+    if(!g_enabled) return call_stock_platform_control(session,flags,command,qualifier,params,outParams);   /* c75cp */
     return mibr_platform_control(session,flags,command,qualifier,params,outParams);
 }
 
@@ -3445,7 +3470,7 @@ static OSStatus mibr_session_setup(AirPlayReceiverSessionRef s, CFDictionaryRef 
         return e;
     }
 
-    if(stockResp)set_reference_enabled_features((CFMutableDictionaryRef)stockResp);
+    if(stockResp && c75_advertise())set_reference_enabled_features((CFMutableDictionaryRef)stockResp);   /* c75cp */
 
     hasAlt=g_enabled && contains_stream111(request,&altDesc,&other);
     if(!hasAlt){
@@ -3488,6 +3513,7 @@ static OSStatus mibr_session_start(AirPlayReceiverSessionRef s, void *info)
     /* mib-cluster-map: a new session starts from what the car said last. */
     if(g2_night_mode>=0)g2_night_send=1;
     OSStatus e=call_stock_start(s,info);
+    if(e==K_NO_ERR && g_enabled && g_c75_mode==C75_MAP_ON) c75_map_session_started();   /* c75cp */
     if(e==K_NO_ERR && g_enabled) {
         set_active_session(s);
         gen2_set_command_ready(1);
@@ -3503,6 +3529,14 @@ static void clear_master_key(void)
     g_master_valid = 0;
     pthread_mutex_unlock(&g_lock);
     logf_u2("cleared captured CarPlay master AES key");
+}
+
+static int c75_full_teardown(CFDictionaryRef request)
+{
+    CFArrayRef a;
+    if (!request) return 1;
+    a = get_streams(request);
+    return !a || p_CFArrayGetCount(a) <= 0;
 }
 
 static void mibr_session_teardown(AirPlayReceiverSessionRef s, CFDictionaryRef request, OSStatus reason, Boolean *outDone)
@@ -3530,7 +3564,7 @@ static void mibr_session_teardown(AirPlayReceiverSessionRef s, CFDictionaryRef r
      * fail and the diagnostic log will tell us; do not hide that by rebuilding
      * 111 or by adding timing workarounds here.
      */
-    int full_session = (request == NULL);
+    int full_session = c75_full_teardown(request);   /* c75cp: was (request == NULL) */
 
     logf_u2("GEN2 TEARDOWN entry request=%s reason=%d alt=%d main110=%d otherStreams=%d private111_decoupled=1",
             request?"dict":"NULL",(int)reason,has_alt,has_main,other);
@@ -3555,6 +3589,7 @@ static void mibr_session_teardown(AirPlayReceiverSessionRef s, CFDictionaryRef r
         return;
     }
 
+    if(full_session && g_c75_mode == C75_MAP_ON) c75_map_session_ended();   /* c75cp */
     if(full_session) {
         logf_u2("GEN2 TEARDOWN whole-session -> private111 cleanup");
         gen2_control_release();
@@ -3598,16 +3633,19 @@ OSStatus AirPlayReceiverSessionSetNightMode(AirPlayReceiverSessionRef s, int nig
 
 OSStatus AirPlayReceiverSessionSetup(AirPlayReceiverSessionRef s, CFDictionaryRef request, CFDictionaryRef *outResponse)
 {
+    if(!g_enabled) return call_stock_setup(s,request,outResponse);   /* c75cp */
     return mibr_session_setup(s,request,outResponse);
 }
 
 OSStatus AirPlayReceiverSessionStart(AirPlayReceiverSessionRef s, void *info)
 {
+    if(!g_enabled) return call_stock_start(s,info);   /* c75cp */
     return mibr_session_start(s,info);
 }
 
 void AirPlayReceiverSessionTearDown(AirPlayReceiverSessionRef s, CFDictionaryRef request, OSStatus reason, Boolean *outDone)
 {
+    if(!g_enabled){ call_stock_teardown(s,request,reason,outDone); return; }   /* c75cp */
     mibr_session_teardown(s,request,reason,outDone);
 }
 
@@ -3618,6 +3656,7 @@ OSStatus AES_CBCFrame_Init(void *ctx, const uint8_t key[16], const uint8_t iv[16
     void *ra=__builtin_return_address(0);
     OSStatus e;
     if(!g_real_aes_cbc_init)g_real_aes_cbc_init=(fn_aes_cbc_init_t)sym_next("AES_CBCFrame_Init");
+    if(!g_real_aes_cbc_init)return -6700;   /* c75cp: kUnknownErr, never a NULL call */
     e=g_real_aes_cbc_init(ctx,key,iv,encrypt);
     if(g_enabled && e==K_NO_ERR && !encrypt && g_security_fn &&
        (uintptr_t)ra>=g_security_fn && (uintptr_t)ra<g_security_fn+0x100u){
@@ -3627,12 +3666,74 @@ OSStatus AES_CBCFrame_Init(void *ctx, const uint8_t key[16], const uint8_t iv[16
     return e;
 }
 
+/* c75cp: clustermap=verify -- every check the full mode would make, nothing installed. */
+static int c75_prologue(void *fn, uint32_t a, uint32_t b, const char *name)
+{
+    const uint32_t *w=(const uint32_t *)fn;
+    int ok = w && w[0]==a && w[1]==b;
+    logf_u2("c75cp verify: %s prologue %s",name,ok?"ok":"DIFFERS");
+    return ok;
+}
+
+static void c75_verify_only(void)
+{
+    int ok = init_api()==0;
+    logf_u2("c75cp verify: AirPlay/CF API %s",ok?"resolved":"MISSING");
+    ok &= c75_prologue((void *)g_real_setup,0xe92d4ff0u,0xed2d8b02u,"SessionSetup");
+    ok &= c75_prologue((void *)g_real_start,0xe92d4ff0u,0xed2d8b02u,"SessionStart");
+    ok &= c75_prologue((void *)g_real_teardown,0xe92d4ff0u,0xed2d8b02u,"SessionTearDown");
+    ok &= c75_prologue((void *)g_real_platform_control,0xe92d4ff0u,0xed2d8b04u,"PlatformControl");
+    ok &= c75_prologue((void *)g_real_session_control,0xe92d4ff0u,0xe1a06002u,"SessionControl");
+    logf_u2("c75cp verify: %s (mode verify: nothing installed, stock CarPlay)",
+            ok?"ALL GATES PASSED, would install the hooks":"a check FAILED, would stay stock");
+}
+
 __attribute__((constructor))
 static void altscreen111_init(void)
 {
     char active_url[384];
     void *setup,*start,*td,*platform,*control;
     signal(SIGPIPE,SIG_IGN);
+    /* c75cp: the stock delegates first, so no early return below can leave the exported
+     * wrappers without them (upstream returned -1 then, which breaks CarPlay). */
+    g_real_setup=(fn_setup_t)sym_next("AirPlayReceiverSessionSetup");
+    g_real_start=(fn_start_t)sym_next("AirPlayReceiverSessionStart");
+    g_real_teardown=(fn_teardown_t)sym_next("AirPlayReceiverSessionTearDown");
+    g_real_platform_control=(fn_platform_control_t)sym_next("AirPlayReceiverSessionPlatformControl");
+    g_real_session_control=(fn_session_control_t)sym_next("AirPlayReceiverSessionControl");
+    {   /* c75cp: only in dio_manager itself, never in a process it spawns */
+        char me[24];
+        const char *own=getenv("CLUSTERMAP_CARPLAY_OWNER");
+        if(own && atol(own)!=(long)getpid()){ g_enabled=0; return; }
+        snprintf(me,sizeof me,"%ld",(long)getpid());
+        (void)setenv("CLUSTERMAP_CARPLAY_OWNER",me,1);   /* children inherit it and skip */
+    }
+    g_c75_mode=c75_map_mode();
+    if(g_c75_mode==C75_MAP_OFF){ g_enabled=0; publish_state("disabled"); return; }
+    {
+        char why[128];
+        if(c75_map_inert(why,sizeof why)){
+            g_c75_mode=C75_MAP_OFF; g_enabled=0; publish_state("disabled");
+            logf_u2("c75cp: inert (%s): stock CarPlay",why);
+            return;
+        }
+    }
+    {
+        Dl_info di;
+        memset(&di,0,sizeof di);
+        if(!g_real_setup || !dladdr((void *)g_real_setup,&di) || !di.dli_fname ||
+           !c75_libairplay_known(di.dli_fname)){
+            logf_u2("c75cp: libairplay %s is not a verified build: stock CarPlay",
+                    di.dli_fname?di.dli_fname:"(unknown)");
+            g_c75_mode=C75_MAP_OFF; g_enabled=0; publish_state("disabled");
+            return;
+        }
+    }
+    if(g_c75_mode==C75_MAP_VERIFY){
+        c75_verify_only();
+        g_enabled=0; publish_state("disabled");
+        return;
+    }
     g_enabled=env_i("ALTSCREEN111_ENABLED",1);
     g_alt_port=env_i("ALTSCREEN111_PORT",6031);
     g_tee_port=env_i("ALTSCREEN111_TEE_PORT",19820);
@@ -3755,6 +3856,8 @@ static void altscreen111_init(void)
         return;
     }
     publish_state("ready");
+    logf_u2("c75cp: clustermap=%s, hooks installed",c75_map_mode_name(g_c75_mode));
+    if(g_c75_mode==C75_MAP_ON) c75_launcher_start();
     active_alt_url_copy(active_url,sizeof(active_url));
     logf_u2("GEN2 candidate active: 111=%dx%d@%d physical=%dx%d altPort=%d tee=%d capture=%d URL=%s uuid=%s viewAreas=%d autoShow=%d bit26Mode=%d",
             g_width,g_height,g_fps,g_width_mm,g_height_mm,g_alt_port,g_tee_port,g_capture_port,active_url,g_alt_uuid,
