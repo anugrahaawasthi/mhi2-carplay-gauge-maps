@@ -150,6 +150,8 @@ install() {
     [ "$(sha1 "$D/$f")" = "$(sha1 "$HERE/$f")" ] || { undo; fail "verify copy $f"; }
   done
   chmod 755 "$D/mm-ipod-c75.sh" "$D/c75cp.sh"
+  # short command for SSH sessions: "c75 status", "c75 set arrow_view=0"
+  { echo '#!/bin/sh'; echo 'exec sh /mnt/app/c75cp/c75cp.sh "$@"'; } > "$D/c75" && chmod 755 "$D/c75"
 
   # our own bundle list: the unit's list plus this bundle (the stock file is not edited)
   sed 's/^\(Bundle.Startup.Autostart[ 	]*=.*\)$/\1,C75CP/' "$BUNDLES" > "$D/bundles.properties" &&
@@ -191,7 +193,7 @@ BLOCK
 undo() {
   rollback_edits
   rm -f -- "${LSD:?}.c75tmp" "${LUA:?}.c75tmp"
-  for f in $PAYLOAD VERSION bundles.properties rgi-table.txt lsd-block.txt; do rm -f -- "${D:?}/${f:?}"; done
+  for f in $PAYLOAD VERSION bundles.properties rgi-table.txt lsd-block.txt c75; do rm -f -- "${D:?}/${f:?}"; done
   ro "$SYS"; ro "$APP"
   say "AUTO_ROLLBACK=PASS (originals restored)"
 }

@@ -128,7 +128,7 @@ exec /mnt/app/c75ssh/usr/libexec/sftp-server "$@"
 EOF
   chmod 755 "$D/sftp-wrapper"
   cat > "$D/environment" <<'EOF'
-PATH=/mnt/app/c75ssh/usr/bin:/proc/boot:/bin:/usr/bin:/usr/sbin:/sbin:/mnt/app/armle/bin:/mnt/app/armle/sbin:/mnt/app/armle/usr/bin:/mnt/app/armle/usr/sbin
+PATH=/mnt/app/c75cp:/mnt/app/c75ssh/usr/bin:/proc/boot:/bin:/usr/bin:/usr/sbin:/sbin:/mnt/app/armle/bin:/mnt/app/armle/sbin:/mnt/app/armle/usr/bin:/mnt/app/armle/usr/sbin
 LD_LIBRARY_PATH=/mnt/app/c75ssh/usr/lib:/mnt/app/root/lib-target:/eso/lib:/mnt/app/usr/lib:/mnt/app/armle/lib:/mnt/app/armle/lib/dll:/mnt/app/armle/usr/lib
 EOF
   mkdir -p "$APP/root/.ssh" && cp "$D/environment" "$SSHENV" || { undo; fail "ssh environment"; }
