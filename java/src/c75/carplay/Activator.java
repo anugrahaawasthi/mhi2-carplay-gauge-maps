@@ -19,7 +19,7 @@ import java.io.FileWriter;
  * once the HMI has run with it for HEALTHY_MS.
  */
 public final class Activator implements BundleActivator, StreamTail.Sink {
-    public static final String VERSION = "0.1.16";
+    public static final String VERSION = "0.1.17";
     static final String STREAM = "/dev/shmem/c75cp-rg.stream";
     static final String BOOTCOUNT = "/mnt/ota/c75cp/bootcount";
     static final long HEALTHY_MS = 60000;
@@ -29,6 +29,9 @@ public final class Activator implements BundleActivator, StreamTail.Sink {
     private Conf conf;
     private final RouteGuidance rg = new RouteGuidance();
     private ClusterBridge bridge;
+    private RollerZoom zoom;
+    /** What this tree's cluster-map hook reads on its zoom port (the in-house hook reads "C75Z"). */
+    static final String ZOOM_TAG = "MZ01";
     private boolean dirty;
     private long lastData;
 
@@ -47,6 +50,7 @@ public final class Activator implements BundleActivator, StreamTail.Sink {
 
     public void stop(BundleContext ctx) {
         stopping = true;
+        if (zoom != null) zoom.stop();
         if (bridge != null) bridge.shutdown();
     }
 
@@ -78,6 +82,7 @@ public final class Activator implements BundleActivator, StreamTail.Sink {
                         capture = conf.on("capture", false) ? (capture != null ? capture : new Capture()) : null;
                         enabled = conf.on("cluster", true);
                         if (bridge != null) { bridge.shutdown(); bridge = null; }
+                        if (zoom != null) { zoom.stop(); zoom = null; }
                         dirty = true;     /* redraw the current guidance with the new options */
                         Log.i("options reloaded: debug=" + Log.debug + " capture=" + (capture != null));
                     }
@@ -94,6 +99,9 @@ public final class Activator implements BundleActivator, StreamTail.Sink {
                     bridge.pollTestFile();
                     bridge.tick();
                 }
+                if (zoom == null && conf.on("zoom", true))
+                    zoom = new RollerZoom(ZOOM_TAG, conf.num("zoom_port", 19822), conf.on("zoom_invert", false));
+                if (zoom != null) zoom.tick(bridge != null && bridge.mapLiveNow());
                 if (capture != null) capture.poll(bridge != null && bridge.owning());
             } catch (InterruptedException e) {
                 return;

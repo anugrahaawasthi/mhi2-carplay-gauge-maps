@@ -531,6 +531,9 @@ public final class ClusterBridge {
     /** The CarPlay map is proven live: the hook says "streaming" and its video heartbeat (a counter
      *  it rewrites at least every 250 ms while frames flow) changed within 1.5 s. A crashed
      *  dio_manager leaves "streaming" in the state file, but its heartbeat stops. */
+    /** For the roller zoom: whether the CarPlay map is on the cluster now, with or without a route. */
+    public synchronized boolean mapLiveNow() { return mapLive(); }
+
     private boolean mapLive() {
         if (!mapStreaming()) { hbChangedAt = 0; return false; }
         long now = System.currentTimeMillis();

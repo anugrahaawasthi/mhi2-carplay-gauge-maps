@@ -49,6 +49,7 @@ public final class HostTest {
         testStream();
         testConf();
         testTable();
+        testRollerZoom();
         System.out.println(fails == 0 ? "java tests: PASS" : "java tests: " + fails + " FAILED");
         System.exit(fails == 0 ? 0 : 1);
     }
@@ -253,4 +254,74 @@ public final class HostTest {
         check(t.size() == 2, "table entries");
         eq(Maneuvers.join((short[]) t.get(new Integer(6))), "21 64 -128 112 0 -112", "table values");
     }
+
+    /* --- roller zoom: the factory's range-listener shape, a stand-in factory listener, a sink --- */
+    public interface Range {
+        void increment(int model, int n, int x);
+        void decrement(int model, int n, int x);
+        void keyPressed(int model, int n, int x);
+    }
+
+    static final class Factory implements Range {
+        final StringBuffer calls = new StringBuffer();
+        boolean fail;
+        public void increment(int m, int n, int x) { calls.append("inc " + m + " " + n + ";"); if (fail) throw new IllegalStateException("factory"); }
+        public void decrement(int m, int n, int x) { calls.append("dec " + m + " " + n + ";"); }
+        public void keyPressed(int m, int n, int x) { calls.append("key " + m + ";"); }
+    }
+
+    static final class Sink implements RollerZoom.StepSink {
+        final StringBuffer got = new StringBuffer();
+        public void steps(int n) { got.append(n).append(";"); }
+    }
+
+    static String hexBytes(byte[] b) { StringBuffer r = new StringBuffer(); for (int i = 0; i < b.length; i++) r.append(u8(b[i])); return r.toString(); }
+
+    static void testRollerZoom() {
+        eq(hexBytes(RollerZoom.datagram(RollerZoom.tagBytes("MZ01"), 3)), "4d5a303100000003", "zoom datagram +3, installed hook's tag");
+        eq(hexBytes(RollerZoom.datagram(RollerZoom.tagBytes("C75Z"), -2)), "4337355afffffffe", "zoom datagram -2, in-house tag");
+        eq(hexBytes(RollerZoom.tagBytes("AB")), "41422020", "short tag padded");
+        check(RollerZoom.steps("increment", 2, false) == 2, "increment = +n");
+        check(RollerZoom.steps("decrement", 2, false) == -2, "decrement = -n");
+        check(RollerZoom.steps("increment", 1, true) == -1, "inverted");
+        check(RollerZoom.steps("keyPressed", 1, false) == 0, "no steps from keys");
+
+        Factory f = new Factory();
+        Sink sink = new Sink();
+        RollerZoom.Router r = new RollerZoom.Router(RollerZoom.KOMBI_ZOOM_MODEL, false, sink);
+        r.target = f;
+        Range l = (Range) RollerZoom.wrap(Range.class, r);
+        l.increment(42481, 2, 0);
+        eq(f.calls.toString(), "inc 42481 2;", "not live: the factory map zooms");
+        eq(sink.got.toString(), "", "not live: nothing to the hook");
+        r.live = true;
+        l.increment(42481, 2, 0);
+        l.decrement(42481, 1, 0);
+        eq(sink.got.toString(), "2;-1;", "live: roller steps to the hook");
+        eq(f.calls.toString(), "inc 42481 2;", "live: the factory map keeps its zoom");
+        l.increment(40429, 1, 0);
+        l.keyPressed(42481, 0, 0);
+        eq(f.calls.toString(), "inc 42481 2;inc 40429 1;key 42481;", "live: other models and keys still reach the factory");
+        check(r.handled == 2, "two roller events handled");
+        check(l.equals(l) && !l.equals(f) && l.toString().length() > 0, "Object methods answered by the wrapper");
+        eq(f.calls.toString(), "inc 42481 2;inc 40429 1;key 42481;", "Object methods never reach the factory");
+
+        RollerZoom.Router inv = new RollerZoom.Router(RollerZoom.KOMBI_ZOOM_MODEL, true, sink);
+        inv.live = true;
+        ((Range) RollerZoom.wrap(Range.class, inv)).increment(42481, 3, 0);
+        eq(sink.got.toString(), "2;-1;-3;", "inverted router");
+
+        r.live = false;
+        f.fail = true;
+        try {
+            l.increment(42481, 1, 0);
+            check(false, "factory exception passed through");
+        } catch (IllegalStateException e) {
+            eq(e.getMessage(), "factory", "the factory's own exception, unwrapped");
+        }
+        RollerZoom.Router none = new RollerZoom.Router(RollerZoom.KOMBI_ZOOM_MODEL, false, sink);
+        ((Range) RollerZoom.wrap(Range.class, none)).decrement(42481, 1, 0);
+        check(true, "no target: no exception");
+    }
 }
+
