@@ -47,6 +47,9 @@ public final class ClusterBridge {
     private final boolean mapCompassFix;      /* compass fix also while the map streams (HUD needs it) */
     private final boolean mapGfxGate;         /* hold the car's "map unavailable" events back meanwhile */
     private final String mapTick;             /* log | hold | off: what the 200 ms check does */
+    /* bisect switches (car test 0.1.13: the cluster shows its arrow over the CarPlay map after a
+     * re-send on a route update); each only matters while the map shows, after the first send */
+    private final boolean mapAssert, mapHud, mapDistance, mapTrip, mapRgi;
     private GfxGate gate;
     private final int bargraphMax;                    /* bargraph off when <= 0 */
     private final long bargraphStartM, bargraphCapM;
@@ -81,13 +84,19 @@ public final class ClusterBridge {
         mapCompassFix = c.on("map_compass_fix", true);
         mapGfxGate = c.on("map_gfx_gate", true);
         mapTick = c.str("map_tick", "log");
+        mapAssert = c.on("map_assert", true);
+        mapHud = c.on("map_hud", true);
+        mapDistance = c.on("map_distance", true);
+        mapTrip = c.on("map_trip", true);
+        mapRgi = c.on("map_rgi", true);
         loadTable(c.str("rgi_table", "/mnt/app/c75cp/rgi-table.txt"));
         Log.i("bridge ready: street=" + street + " compass_fix=" + compassFix + " arrow_view=" + arrowView
             + " frame_update=" + frameUpdate + " angle_sign=" + maneuvers.angleSign + " table=" + table.size()
             + " current_street=" + currentStreet + " dest_distance=" + destDistance + " trip_time=" + tripTime
             + " bargraph=" + bargraphMax + "/" + bargraphStyle + "/" + bargraphStartM + "m"
             + " map_view=" + mapView + " map_valid=" + mapValid + " map_compass_fix=" + mapCompassFix
-            + " map_gfx_gate=" + mapGfxGate + " map_tick=" + mapTick);
+            + " map_gfx_gate=" + mapGfxGate + " map_tick=" + mapTick + " map_assert=" + mapAssert
+            + " map_hud=" + mapHud + " map_distance=" + mapDistance + " map_trip=" + mapTrip + " map_rgi=" + mapRgi);
     }
 
     static boolean factoryGuiding() {
@@ -109,31 +118,33 @@ public final class ClusterBridge {
             short[] rgi = (short[]) table.get(new Integer(m.type));
             if (rgi == null) rgi = maneuvers.encode(m);
 
+            boolean acquired = false;
             if (!owning) {
                 owning = true;
                 lastKey = "";
                 cs.updateRgActive(true);   /* before the first distance: distance shows only when rgActive */
+                acquired = true;
                 Log.i("guiding on cluster/HUD");
             }
+            boolean map = mapLive();
             String key = Maneuvers.join(rgi);
             boolean changed = !key.equals(lastKey);
             long now = System.currentTimeMillis();
             if (changed) {
-                cs.updateRGIString(rgi);
+                if (!map || mapRgi || acquired) { cs.updateRGIString(rgi); trace(map, "arrow " + key); }
                 if (frameUpdate) frameChanged();
                 lastKey = key;
                 Log.i("maneuver idx=" + m.index + " type=" + m.type + " exit=" + m.exitAngle + " jt="
                     + m.junctionType + " side=" + m.drivingSide + " rgi=[" + key + "] " + rg);
             }
-            boolean map = mapLive();
             /* with the CarPlay map on the cluster, the map is the view: arrows would hide it */
             if (arrowView && !map) holdArrowView();
             /* car test 0.1.10: with the "phone navigates" flag left set, the HMI shows its compass
              * and sends the HUD nothing, so the compass fix stays on with the map too */
             if (compassFix && (!map || mapCompassFix)) holdCompassFlagOff();
             if (changed || now - lastAssert > 10000) {
-                cs.updateRgActive(true);          /* the HUD needs it; the HMI then re-picks the view */
-                cs.updateCombiServiceHUDInfo(true);
+                if (!map || mapAssert || acquired) { cs.updateRgActive(true); trace(map, "rgActive(true)"); }
+                if (!map || mapHud || acquired) { cs.updateCombiServiceHUDInfo(true); trace(map, "hudInfo(true)"); }
                 lastAssert = now;
             }
             if (map) holdMapView(); else letGoOfMap();
@@ -150,18 +161,29 @@ public final class ClusterBridge {
             /* showBargraph gates both the "turn into" street and the bargraph value */
             d.showBargraph = hasStreet || bar >= 0;
             d.bargraph = bar;
-            if (hasStreet) cs.updateTurnToStreet(st, false);
-            DSIResponseContainer.getInstance().setDistanceToNextManeuver(d);
-            cs.refreshDistanceToNextManeuver();
+            if (!map || mapDistance || acquired) {
+                if (hasStreet) cs.updateTurnToStreet(st, false);
+                DSIResponseContainer.getInstance().setDistanceToNextManeuver(d);
+                cs.refreshDistanceToNextManeuver();
+                trace(map, "distance " + d.distance + " bar " + bar + (hasStreet ? " street" : ""));
+            }
 
             if (currentStreet && rg.road != null && !rg.road.equals(lastCurrentStreet)) {
                 cs.updateCurrentStreet(rg.road);
                 lastCurrentStreet = rg.road;
             }
-            if (changed || now - lastTripPush > 5000) { pushTrip(rg); lastTripPush = now; }
+            if (changed || now - lastTripPush > 5000) {
+                if (!map || mapTrip || acquired) { pushTrip(rg); trace(map, "trip"); }
+                lastTripPush = now;
+            }
         } catch (Throwable t) {
             Log.e("update", t);
         }
+    }
+
+    /** While the CarPlay map shows: every call to the cluster, timestamped, to match against flips. */
+    private static void trace(boolean map, String what) {
+        if (map) Log.i("-> cluster: " + what);
     }
 
     /** Gives the cluster/HUD back. routeEnded: the phone is no longer guiding (route ended, no
