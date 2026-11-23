@@ -10,13 +10,13 @@ H=$(cd "$(dirname "$0")" && pwd)
 SH=${C75_TEST_SHELL:-ksh}
 command -v "$SH" >/dev/null || SH=sh
 T=$(mktemp -d /tmp/c75test.XXXXXX)
-trap 'rm -rf "$T"' EXIT
+trap 'rm -rf -- "${T:?}"' EXIT
 fails=0
 ok() { if "$@"; then :; else echo "FAIL: $*"; fails=$((fails+1)); fi; }
 has() { grep -q -- "$1" "$2"; }
 
 mkunit() {
-  rm -rf "$T/root" "$T/rcc" "$T/sd"
+  rm -rf -- "${T:?}/root" "${T:?}/rcc" "${T:?}/sd"
   mkdir -p "$T/root/mnt/app/eso/hmi/lsd" "$T/root/mnt/app/armle/lib/dll" "$T/root/mnt/system/etc/mm" \
            "$T/root/mnt/ota" "$T/rcc/mnt/efs-persist/SWDL" "$T/sd"
   cat > "$T/root/mnt/app/eso/hmi/lsd/lsd.sh" <<'EOF'
@@ -68,9 +68,9 @@ mkdir -p "$T/ota"
 guard() { BOOTCLASSPATH=x VMOPTIONS=y; . "$T/guard.sh"; echo "$BOOTCLASSPATH|$VMOPTIONS"; }
 for i in 1 2 3; do r=$(guard); ok test "$r" = "x:$D/c75cp.jar|y -Dlsd.bundles=$D/bundles.properties"; done
 r=$(guard); ok test "$r" = "x|y"; ok test -f "$T/ota/SAFE_MODE"
-rm -f "$T/ota/SAFE_MODE"; echo 0 > "$T/ota/bootcount"
+rm -f -- "${T:?}/ota/SAFE_MODE"; echo 0 > "$T/ota/bootcount"
 r=$(guard); ok test "$r" != "x|y"
-touch "$D/disable"; r=$(guard); ok test "$r" = "x|y"; rm -f "$D/disable"
+touch "$D/disable"; r=$(guard); ok test "$r" = "x|y"; rm -f -- "${D:?}/disable"
 
 # --- the mm-ipod launcher, with a stand-in mm-ipod ---
 mkdir -p "$T/bin"

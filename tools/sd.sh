@@ -8,7 +8,7 @@ H=$(cd "$(dirname "$0")/.." && pwd)
 CARD=${1:?usage: tools/sd.sh /Volumes/SDCARD}
 [ -d "$CARD" ] || { echo "no such card: $CARD"; exit 1; }
 [ -f "$H/out/c75cp/MANIFEST.sha256" ] || { echo "build first: ./build.sh"; exit 1; }
-rm -rf "$CARD/c75cp"
+rm -rf -- "${CARD:?}/c75cp"
 mkdir "$CARD/c75cp"
 cp "$H"/out/c75cp/* "$CARD/c75cp/"
 # macOS litter that the unit does not need

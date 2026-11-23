@@ -18,7 +18,7 @@ PLAYER_TAG=v1.2.7
 PLAYER_ZIP_SHA256=1d58f0cd64d220bec5b35aadc4694055bdcc6f0c84c5cefe2596666340a0fa2e
 PLAYER_SHA256=41fd9bde4bacb5bc1d192f328e9deeaf2393997e9a14c2047cca41f279501e92
 VERSION=$(sed -n 's/.*VERSION = "\(.*\)".*/\1/p' java/src/c75/carplay/Activator.java)
-rm -rf "$OUT"; mkdir -p "$PKG"
+rm -rf -- "${OUT:?}"; mkdir -p "$PKG"
 
 if [ -z "${JAVA8_HOME:-}" ]; then
   JAVA8_HOME=$(/usr/libexec/java_home -v 1.8 2>/dev/null || true)
@@ -51,7 +51,7 @@ mkdir -p "$CACHE"
 ZIP=$CACHE/mib-cluster-map_$PLAYER_TAG.zip
 if [ ! -f "$ZIP" ]; then
   curl -fsSL -o "$ZIP.part" "https://github.com/MacsInSpace/mib-cluster-map/releases/download/$PLAYER_TAG/mib-cluster-map_$PLAYER_TAG.zip" &&
-    mv "$ZIP.part" "$ZIP" || { rm -f "$ZIP.part"; echo "cannot download the player release"; exit 1; }
+    mv "$ZIP.part" "$ZIP" || { rm -f -- "${ZIP:?}.part"; echo "cannot download the player release"; exit 1; }
 fi
 [ "$(shasum -a 256 "$ZIP" | sed 's/ .*//')" = "$PLAYER_ZIP_SHA256" ] || { echo "ERROR: player release zip hash differs"; exit 1; }
 mkdir -p "$OUT/player"
@@ -87,7 +87,7 @@ fi
 
 echo "== package"
 cp install/c75cp.sh install/mm-ipod-c75.sh install/c75cp.conf install/c75ssh.sh "$PKG/"
-sed -i.bak "s/^VERSION=.*/VERSION=$VERSION/" "$PKG/c75cp.sh" && rm -f "$PKG/c75cp.sh.bak"
+sed -i.bak "s/^VERSION=.*/VERSION=$VERSION/" "$PKG/c75cp.sh" && rm -f -- "${PKG:?}/c75cp.sh.bak"
 (cd "$PKG" && shasum -a 1 libc75cp.so mm-ipod-c75.sh c75cp.jar c75cp.sh c75cp.conf > MANIFEST.sha1 \
   && shasum -a 256 libc75cp.so mm-ipod-c75.sh c75cp.jar c75cp.sh c75cp.conf > MANIFEST.sha256)
 echo "$VERSION" > "$PKG/VERSION"

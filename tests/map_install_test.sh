@@ -9,7 +9,7 @@ PKG=$(cd "$1" && pwd)
 SH=${C75_TEST_SHELL:-ksh}
 command -v "$SH" >/dev/null || SH=sh
 T=$(mktemp -d /tmp/c75maptest.XXXXXX)
-trap 'rm -rf "$T"' EXIT
+trap 'rm -rf -- "${T:?}"' EXIT
 fails=0
 ok() { if "$@"; then :; else echo "FAIL: $*"; fails=$((fails+1)); fi; }
 has() { grep -q -- "$1" "$2"; }
@@ -26,7 +26,7 @@ EOF
 chmod 755 "$T/jsonlint"
 
 mkunit() {
-  rm -rf "$T/root" "$T/sd"
+  rm -rf -- "${T:?}/root" "${T:?}/sd"
   R=$T/root
   mkdir -p "$R/mnt/app/c75cp" "$R/mnt/app/eso/lib" "$R/mnt/system/etc/eso/production" "$R/mnt/ota" "$T/sd"
   echo 0.1.8 > "$R/mnt/app/c75cp/VERSION"
@@ -152,16 +152,16 @@ pristine() {
 mkunit; run install; ok has INSTALL=PASS "$T/out"
 ok test -f "$OB/MANIFEST"; ok test "$(wc -l < "$OB/MANIFEST" | tr -d ' ')" = 3
 ok same "$OB/smartphone_integrator.json" "$T/orig/smartphone_integrator.json"
-rm -rf "$D/backup"
+rm -rf -- "${D:?}/backup"
 run uninstall; ok has UNINSTALL=PASS "$T/out"; ok has "backup list: $OB" "$T/out"; ok has 'byte-exact' "$T/out"; pristine
 
-mkunit; run install; rm -rf "$OB"
+mkunit; run install; rm -rf -- "${OB:?}"
 run uninstall; ok has UNINSTALL=PASS "$T/out"; ok has "backup list: $D/backup" "$T/out"; pristine
 
-mkunit; run install; rm -rf "$D/backup" "$OB"
+mkunit; run install; rm -rf -- "${D:?}/backup" "${OB:?}"
 run uninstall; ok has UNINSTALL=PASS "$T/out"; ok has 'no backup list' "$T/out"; pristine
 
-mkunit; run install; rm -rf "$D"          # the whole folder deleted by hand: CarPlay's line must still go
+mkunit; run install; rm -rf -- "${D:?}"          # the whole folder deleted by hand: CarPlay's line must still go
 run uninstall; ok has UNINSTALL=PASS "$T/out"; pristine
 
 mkunit; run install; cp "$T/orig/smartphone_integrator.json" "$JSON"   # JSON already put back, firewall not
@@ -206,13 +206,13 @@ refuse() {   # $1 reason pattern; unit already prepared
   ok same "$JSON" "$T/orig/smartphone_integrator.json"
   ok test ! -d "$D"
 }
-mkunit; sed -i.b 's|"LD_LIBRARY_PATH=/a:/b:/c"|"LD_PRELOAD=/x/other.so"|' "$JSON"; rm -f "$JSON.b"; cp "$JSON" "$T/orig/"
+mkunit; sed -i.b 's|"LD_LIBRARY_PATH=/a:/b:/c"|"LD_PRELOAD=/x/other.so"|' "$JSON"; rm -f -- "${JSON:?}.b"; cp "$JSON" "$T/orig/"
 refuse "CarPlay's entry already preloads"
-mkunit; rm -f "$R/mnt/app/c75cp/VERSION"; refuse 'c75cp is not installed'
+mkunit; rm -f -- "${R:?}/mnt/app/c75cp/VERSION"; refuse 'c75cp is not installed'
 mkunit; echo other > "$R/mnt/app/eso/lib/libairplay.so"; refuse 'not a build the map was verified on'
 mkunit; mkdir -p "$R/mnt/app/eso/lib/gal_dualscreen"; refuse 'mib-cluster-map is installed'
 mkunit; echo 'pass in quick on carplay0 proto tcp from any to any port 6031' >> "$ETC/pf.ecm0.conf"; refuse 'already opens 6031'
-mkunit; sed -i.b 's|"exec":"dio_manager"|"exec":"other"|' "$JSON"; rm -f "$JSON.b"; cp "$JSON" "$T/orig/"
+mkunit; sed -i.b 's|"exec":"dio_manager"|"exec":"other"|' "$JSON"; rm -f -- "${JSON:?}.b"; cp "$JSON" "$T/orig/"
 refuse 'does not start dio_manager'
 mkunit; printf '{"broken": \n' > "$JSON"; cp "$JSON" "$T/orig/"; refuse 'does not pass jsonlint'
 
