@@ -45,6 +45,9 @@ public final class ClusterBridge {
     private final int mapView;                /* view held while the CarPlay map streams; -1 = leave */
     private final boolean mapValid;           /* tell the HMI the cluster has a valid map then */
     private final boolean mapCompassFix;      /* compass fix also while the map streams (HUD needs it) */
+    private final boolean mapGfxGate;         /* hold the car's "map unavailable" events back meanwhile */
+    private final String mapTick;             /* log | hold | off: what the 200 ms check does */
+    private GfxGate gate;
     private final int bargraphMax;                    /* bargraph off when <= 0 */
     private final long bargraphStartM, bargraphCapM;
     private final boolean bargraphAdaptive;
@@ -76,12 +79,15 @@ public final class ClusterBridge {
         mapView = viewOption(c.str("map_view", "map"));
         mapValid = c.on("map_valid", true);
         mapCompassFix = c.on("map_compass_fix", true);
+        mapGfxGate = c.on("map_gfx_gate", true);
+        mapTick = c.str("map_tick", "log");
         loadTable(c.str("rgi_table", "/mnt/app/c75cp/rgi-table.txt"));
         Log.i("bridge ready: street=" + street + " compass_fix=" + compassFix + " arrow_view=" + arrowView
             + " frame_update=" + frameUpdate + " angle_sign=" + maneuvers.angleSign + " table=" + table.size()
             + " current_street=" + currentStreet + " dest_distance=" + destDistance + " trip_time=" + tripTime
             + " bargraph=" + bargraphMax + "/" + bargraphStyle + "/" + bargraphStartM + "m"
-            + " map_view=" + mapView + " map_valid=" + mapValid + " map_compass_fix=" + mapCompassFix);
+            + " map_view=" + mapView + " map_valid=" + mapValid + " map_compass_fix=" + mapCompassFix
+            + " map_gfx_gate=" + mapGfxGate + " map_tick=" + mapTick);
     }
 
     static boolean factoryGuiding() {
@@ -119,7 +125,7 @@ public final class ClusterBridge {
                 Log.i("maneuver idx=" + m.index + " type=" + m.type + " exit=" + m.exitAngle + " jt="
                     + m.junctionType + " side=" + m.drivingSide + " rgi=[" + key + "] " + rg);
             }
-            boolean map = mapStreaming();
+            boolean map = mapLive();
             /* with the CarPlay map on the cluster, the map is the view: arrows would hide it */
             if (arrowView && !map) holdArrowView();
             /* car test 0.1.10: with the "phone navigates" flag left set, the HMI shows its compass
@@ -168,13 +174,13 @@ public final class ClusterBridge {
         if (!owning) return;
         owning = false;
         try {
+            letGoOfMap();                 /* every path, also when factory navigation took over */
             cs.updateRGIString(null);
             if (!factoryGuiding()) {
                 clearTrip();
                 if (lastCurrentStreet != null) { cs.updateCurrentStreet(""); lastCurrentStreet = null; }
                 DSIResponseContainer.getInstance().setDistanceToNextManeuver(new DistanceToNextManeuver());
                 cs.updateRgActive(false);
-                letGoOfMap();
                 restoreView();
                 if (routeEnded) clearCompassFlag(); else restoreCompassFlag();
             }
@@ -351,6 +357,18 @@ public final class ClusterBridge {
         return line != null && line.trim().equals("streaming");
     }
 
+    /** GfxGate's rule, here so host tests need no HMI classes: hold back only "unavailable" (0),
+     *  and only while the lease is fresh. A lease further away than one lease length (the clock
+     *  went back) counts as expired, so a clock jump can never keep the gate holding. */
+    static boolean gfxSwallows(int state, long now, long leaseUntil, long leaseMs) {
+        return state == 0 && leaseUntil > now && leaseUntil - now <= leaseMs;
+    }
+
+    /** The hook's heartbeat counter changed within maxAgeMs, by our own clock. */
+    static boolean heartbeatFresh(long now, long changedAt, long maxAgeMs) {
+        return changedAt > 0 && now >= changedAt && now - changedAt <= maxAgeMs;
+    }
+
     static int viewOption(String v) {
         if (v.equals("map")) return VIEW_MAP;
         if (v.equals("kdk")) return VIEW_KDK;
@@ -371,13 +389,84 @@ public final class ClusterBridge {
      *  arrow between route updates (car test 0.1.11: the arrow won for longer as a parked
      *  iPhone sent fewer updates), so the map is held independently of them. */
     public synchronized void tick() {
-        if (!owning) return;
         try {
-            if (mapStreaming()) holdMapView();
+            boolean live = owning && mapLive();
+            boolean want = live && mapGfxGate && !factoryGuiding();
+            if (want) {
+                if (gate == null) {
+                    gate = GfxGate.install();
+                    if (gate != null) holdMapView();   /* once, with the gate in place */
+                }
+                if (gate != null) gate.renew();
+            } else {
+                dropGate();
+            }
+            if (!live && (savedMostValid >= 0 || savedMapView >= 0)) letGoOfMap();
+            if (live && mapTick.equals("hold")) holdMapView();
+            else if (live && mapTick.equals("log")) watchMapView();
         } catch (Throwable t) {
             Log.e("tick", t);
         }
     }
+
+    /** Removes the gate; if removal fails it stays transparent and the next tick tries again. */
+    private void dropGate() {
+        if (gate == null) return;
+        gate.expire();
+        if (gate.uninstall()) gate = null;
+    }
+
+    /** The bridge is being replaced or the bundle stops: give everything back, owning or not. */
+    public synchronized void shutdown() {
+        if (owning) release("bridge shutdown");
+        else letGoOfMap();
+        dropGate();
+    }
+
+    private static final String MAP_HEARTBEAT = "/tmp/mibr-carplay111.heartbeat";
+    private static final long HEARTBEAT_MAX_AGE_MS = 1500;
+    private String hbLast;
+    private long hbChangedAt;
+
+    /** The CarPlay map is proven live: the hook says "streaming" and its video heartbeat (a counter
+     *  it rewrites at least every 250 ms while frames flow) changed within 1.5 s. A crashed
+     *  dio_manager leaves "streaming" in the state file, but its heartbeat stops. */
+    private boolean mapLive() {
+        if (!mapStreaming()) { hbChangedAt = 0; return false; }
+        String v = null;
+        BufferedReader r = null;
+        try {
+            File f = new File(MAP_HEARTBEAT);
+            if (f.exists()) { r = new BufferedReader(new FileReader(f)); v = r.readLine(); }
+        } catch (Throwable t) {
+            v = null;
+        } finally {
+            if (r != null) try { r.close(); } catch (Throwable ignored) {}
+        }
+        long now = System.currentTimeMillis();
+        if (v != null && !v.equals(hbLast)) { hbLast = v; hbChangedAt = now; }
+        return heartbeatFresh(now, hbChangedAt, HEARTBEAT_MAX_AGE_MS);
+    }
+
+    /** map_tick=log: only report when the cluster leaves the map, never touch it. */
+    private void watchMapView() {
+        ClusterViewMode vm = cs.getClusterViewMode();
+        if (vm == null || savedMapView < 0) return;
+        boolean away = (mapValid && !vm.isMostValid()) || (mapView >= 0 && vm.getCurrentViewMode() != mapView);
+        if (away != watchAway) {
+            watchAway = away;
+            if (away) {
+                mapFlips++;
+                Log.i("cluster left the map (#" + mapFlips + "): view=" + vm.getCurrentViewMode() + " mapValid="
+                    + vm.isMostValid() + " rgiValid=" + vm.isRgiValid() + " rg=" + vm.isRgActive()
+                    + " fallback=" + vm.isFallbackVisible());
+            } else {
+                Log.i("cluster back on the map");
+            }
+        }
+    }
+
+    private boolean watchAway;
 
     private void holdMapView() {
         ClusterViewMode vm = cs.getClusterViewMode();
@@ -402,16 +491,21 @@ public final class ClusterBridge {
         logViewState(vm);
     }
 
+    /** Our own changes back first, then the gate goes, replaying the last real graphics state, so
+     *  the HMI always ends on the truth rather than on our restore. */
     private void letGoOfMap() {
+        watchAway = false;
         try {
-            if (savedMostValid == 0) cs.mostAvailable(false);
-            if (savedMapView >= 0) cs.getClusterInputListener().setFavoredViewMode(savedMapView, false);
+            boolean factory = factoryGuiding();
+            if (savedMostValid == 0 && !factory) cs.mostAvailable(false);
+            if (savedMapView >= 0 && !factory) cs.getClusterInputListener().setFavoredViewMode(savedMapView, false);
         } catch (Throwable t) {
             Log.e("let go of map", t);
         }
         if (savedMostValid >= 0 || savedMapView >= 0) Log.i("cluster view given back (" + savedMapView + ")");
         savedMostValid = -1;
         savedMapView = -1;
+        dropGate();
     }
 
     private void logViewState(ClusterViewMode vm) {

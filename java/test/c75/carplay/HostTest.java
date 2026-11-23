@@ -209,6 +209,16 @@ public final class HostTest {
         check(c.on("bargraph", false), "yes");
         check(c.on("missing", true) && c.num("missing", 5) == 5, "defaults");
         check(Conf.load("/nonexistent").num("x", 3) == 3, "missing file");
+        check(ClusterBridge.gfxSwallows(0, 1000, 2500, 2000), "gate: unavailable held back while the lease is fresh");
+        check(!ClusterBridge.gfxSwallows(1, 1000, 2500, 2000), "gate: available always passed on");
+        check(!ClusterBridge.gfxSwallows(3, 1000, 2500, 2000), "gate: other states passed on");
+        check(!ClusterBridge.gfxSwallows(0, 3000, 2500, 2000), "gate: lease expired -> passed on (dead-man switch)");
+        check(!ClusterBridge.gfxSwallows(0, 1000, 0, 2000), "gate: never renewed -> passed on");
+        check(!ClusterBridge.gfxSwallows(0, 1000, 90000, 2000), "gate: lease too far ahead (clock went back) -> passed on");
+        check(ClusterBridge.heartbeatFresh(10000, 9000, 1500), "heartbeat changed 1 s ago: live");
+        check(!ClusterBridge.heartbeatFresh(10000, 8000, 1500), "heartbeat unchanged 2 s: not live");
+        check(!ClusterBridge.heartbeatFresh(10000, 0, 1500), "heartbeat never seen: not live");
+        check(!ClusterBridge.heartbeatFresh(5000, 9000, 1500), "clock went back: not live");
         check(ClusterBridge.viewOption("map") == 2, "map_view=map -> MAP");
         check(ClusterBridge.viewOption("kdk") == 3, "map_view=kdk -> KDK");
         check(ClusterBridge.viewOption("off") == -1, "map_view=off -> leave the view");

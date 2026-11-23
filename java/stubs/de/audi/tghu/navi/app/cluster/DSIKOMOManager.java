@@ -5,4 +5,5 @@ package de.audi.tghu.navi.app.cluster;
 public class DSIKOMOManager {
     private DSIKOMOManager() {}
     public org.dsi.ifc.komonavinfo.DSIKOMONavInfo getDSIKOMONavInfo() { return null; }
+    public IDSIKOMOHandler getDSIDefaultHandler() { return null; }
 }

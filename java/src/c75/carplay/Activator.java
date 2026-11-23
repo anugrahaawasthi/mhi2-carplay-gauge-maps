@@ -19,7 +19,7 @@ import java.io.FileWriter;
  * once the HMI has run with it for HEALTHY_MS.
  */
 public final class Activator implements BundleActivator, StreamTail.Sink {
-    public static final String VERSION = "0.1.12";
+    public static final String VERSION = "0.1.13";
     static final String STREAM = "/dev/shmem/c75cp-rg.stream";
     static final String BOOTCOUNT = "/mnt/ota/c75cp/bootcount";
     static final long HEALTHY_MS = 60000;
@@ -47,7 +47,7 @@ public final class Activator implements BundleActivator, StreamTail.Sink {
 
     public void stop(BundleContext ctx) {
         stopping = true;
-        if (bridge != null) bridge.release("bundle stopped");
+        if (bridge != null) bridge.shutdown();
     }
 
     private void loop() {
@@ -77,7 +77,7 @@ public final class Activator implements BundleActivator, StreamTail.Sink {
                         staleMs = conf.num("stale_s", 60) * 1000;
                         capture = conf.on("capture", false) ? (capture != null ? capture : new Capture()) : null;
                         enabled = conf.on("cluster", true);
-                        if (bridge != null) { bridge.release("options changed"); bridge = null; }
+                        if (bridge != null) { bridge.shutdown(); bridge = null; }
                         dirty = true;     /* redraw the current guidance with the new options */
                         Log.i("options reloaded: debug=" + Log.debug + " capture=" + (capture != null));
                     }
