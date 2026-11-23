@@ -9,9 +9,10 @@ trip information. Start a route in Apple Maps on a cabled iPhone and the cluster
 > written by Claude (Anthropic) in Claude Code, directed by the owner, who tests every step in their own
 > car. Read it and test it yourself before you trust it in yours.
 
-> **Status: not yet car-tested.** Version 0.1.0 is built and passes every test that can run on a
-> computer (native, Java, installer dry runs against a copy of a real unit's files). The first in-car
-> test is next; this note goes away when it has passed. See [docs/TESTING.md](docs/TESTING.md).
+> **Status.** Turn-by-turn on the cluster and HUD is car-tested on `MHI2_US_AU57x_K3341` MU 1426
+> (2016 A7, Apple Maps and Google Maps, town and highway). The **CarPlay map on the cluster** is new and
+> **not yet car-tested**: it ships switched off and is tested in stages (see below and
+> [docs/TESTING.md](docs/TESTING.md)).
 
 > **At your own risk.** This puts native code into the head unit's iPhone process and a bundle into the
 > MMI's Java HMI. It never writes to other control units, flashes firmware or touches licences/coding.
@@ -36,6 +37,33 @@ trip information. Start a route in Apple Maps on a cabled iPhone and the cluster
 It never fights the factory navigation: when the MMI's own navigation guides, CarPlay steps back.
 Waze sends no guidance to cars, so Waze routes show nothing (that is Apple/Waze, not this project).
 Wireless CarPlay adapters drop the guidance data; use a cable.
+
+## CarPlay map on the cluster (experimental, off by default)
+
+CarPlay's own map in the cluster's map window (the colour DIS between the dials), the way cars with
+native CarPlay cluster support show it. A separate install, `c75map`, on top of c75cp:
+
+- `libc75map.so`, preloaded into `dio_manager` (the CarPlay program), advertises a second display to
+  the iPhone and receives its video. It is [harman-f's altscreen111 hook](https://github.com/harman-f)
+  as shipped in [mib-cluster-map](https://github.com/MacsInSpace/mib-cluster-map), with our safety
+  changes: it does nothing unless your `libairplay.so` is a build it was verified on (SHA-256); with the
+  map off, every call goes straight to stock CarPlay; the session-end rule matches stock CarPlay's (the
+  upstream rule is the likely cause of a black centre screen reported on another Audi); and guards stop
+  it after repeated bad sessions or three plug-ins within two minutes.
+- `stream-player`, mib-cluster-map's player (unmodified, pinned), draws that video in the cluster's
+  map window and gives the window back to the stock map when CarPlay stops.
+
+```
+sh /fs/sda0/c75map/c75map.sh check       # read-only; also reads the map window size from the cockpit
+sh /fs/sda0/c75map/c75map.sh install     # backs up, edits smartphone_integrator.json + firewall
+c75 set clustermap=verify                # then restart the MMI
+```
+
+`clustermap` steps through `off` → `verify` (only checks and logs; CarPlay stays stock) → `passive`
+(hooks in, nothing shown) → `on`. Each step applies at the next iPhone connection. Before the first
+`on`, use **Forget This Car** on the iPhone, so it asks the car again which displays it has. While the
+map is showing, `arrow_view` leaves the cluster on the map; the HUD keeps its arrows.
+`sh /mnt/app/c75map/c75map.sh uninstall` takes both edits out again (byte-for-byte, checked).
 
 ## Supported
 
@@ -128,7 +156,9 @@ route: write `<metres> <arrow shorts>` to `/fs/tmpfs/c75cp-test` (e.g. `echo 250
 
 ## Credits and licences
 
-GPL-3.0-or-later. Built on the work of others; see [NOTICE.md](NOTICE.md) for who did what.
+GPL-3.0-or-later. Built on the work of others; see [NOTICE.md](NOTICE.md) for who did what. The
+cluster map's hook is harman-f's (GPL-3.0) with our changes marked `c75cp:`; its player is
+mib-cluster-map's (GPL-3.0, with FFmpeg under LGPL-2.1+), see [docs/STREAM-PLAYER.txt](docs/STREAM-PLAYER.txt).
 
 ## Discussion
 

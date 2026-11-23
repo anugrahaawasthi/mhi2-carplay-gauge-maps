@@ -65,3 +65,25 @@ Restart, confirm stock behaviour, then install again.
 
 Only when you choose to. With `capture=1` the factory arrows are logged to
 `/mnt/ota/c75cp/rgi-capture.log`, which settles any arrow that draws wrong.
+
+## 7. CarPlay map on the cluster (c75map), in stages, parked
+
+Each stage is one change; go to the next only when the one before is clean. Rollback at any point:
+`c75 set clustermap=off` (next connection), or `sh /mnt/app/c75map/c75map.sh uninstall` + restart.
+
+1. **Check (read-only).** `sh /fs/sda0/c75map/c75map.sh check`: expect `CHECK=PASS`, the player's
+   libraries found, and `dmdt` reporting window 33 at 800x298 (open the map in the cluster once first).
+2. **Install, map still off.** `c75map.sh install` → `INSTALL=PASS`; restart. CarPlay, Android Auto
+   (if you use it), radio, phone, factory nav: all as before. `c75map.sh status`: preload line present,
+   one firewall line per file.
+3. **verify.** `c75 set clustermap=verify`, reconnect the iPhone. `/mnt/ota/c75cp/map.log` ends with
+   `c75cp verify: ALL GATES PASSED`. CarPlay unchanged.
+4. **passive.** `c75 set clustermap=passive`, reconnect. Hooks in, nothing shown; CarPlay, Siri, calls,
+   audio, a parked Apple Maps route with arrows on the cluster/HUD: all as before. Unplug/replug once.
+5. **on.** iPhone: Settings → General → CarPlay → the car → **Forget This Car**. `c75 set
+   clustermap=on`, restart the MMI, plug in and set CarPlay up again. Expect the log to show the
+   second display set up (`stream111 SETUP accepted`) and the cluster's map window to show CarPlay's
+   map within a few seconds. Then: a parked route (map plus HUD arrows), unplug/replug, reverse
+   camera, a call, a factory navigation route, and switching the cluster's view with the left wheel.
+   The kill switch: three plug-ins within two minutes make the map inert until the next restart.
+
