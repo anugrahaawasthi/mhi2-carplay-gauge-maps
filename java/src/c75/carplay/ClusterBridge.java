@@ -57,7 +57,7 @@ public final class ClusterBridge {
         destDistance = c.on("dest_distance", true);
         tripTime = c.str("trip_time", "auto");
         bargraphMax = c.on("bargraph", true) ? Math.min(254, c.num("bargraph_max", 254)) : 0;
-        bargraphStartM = Math.max(30, c.meters("bargraph_start", 402));       /* 0.25 mi */
+        bargraphStartM = Math.max(30, c.meters("bargraph_start", 805));       /* 0.5 mi */
         bargraphCapM = c.meters("bargraph_max_start", 3219);    /* 2 mi safety net; 0 = no limit */
         bargraphAdaptive = c.on("bargraph_follow_phone", true);
         compassFix = c.on("compass_fix", true);
