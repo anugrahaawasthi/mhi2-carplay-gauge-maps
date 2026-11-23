@@ -5,4 +5,8 @@ package de.audi.tghu.navi.app.cluster;
 public class ClusterViewMode {
     private ClusterViewMode() {}
     public int getCurrentViewMode() { return 0; }
+    public boolean isMostValid() { return false; }
+    public boolean isRgiValid() { return false; }
+    public boolean isRgActive() { return false; }
+    public boolean isFallbackVisible() { return false; }
 }

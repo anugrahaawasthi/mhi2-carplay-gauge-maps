@@ -11,4 +11,5 @@ public final class ClusterService {
     public void updateRGIString(short[] rgi) {}
     public void updateRgActive(boolean active) {}
     public void updateCombiServiceHUDInfo(boolean b) {}
+    public void mostAvailable(boolean available) {}
 }

@@ -31,6 +31,8 @@ public final class ClusterBridge {
     /** HMI choice model 1141: "the phone is guiding". While it is 1 the cluster shows its compass. */
     static final int TM_RG_MODEL = 1141;
     static final int VIEW_ARROW = 1;
+    /** HMI ClusterViewMode values: 0 WAITING, 1 RGI (arrow), 2 MAP, 3 KDK, 4 COMPASS. */
+    static final int VIEW_MAP = 2, VIEW_KDK = 3;
     static final String TEST_FILE = "/fs/tmpfs/c75cp-test";
     /** The CarPlay cluster map's hook writes its stream state here (c75map). */
     static final String MAP_STATE = "/tmp/mibr-carplay111.state";
@@ -40,6 +42,8 @@ public final class ClusterBridge {
     private final Hashtable table = new Hashtable();   /* Integer type -> short[] */
     private final boolean street, currentStreet, destDistance, compassFix, arrowView, frameUpdate, yieldToFactory;
     private final String tripTime;            /* auto | eta | rtt | off */
+    private final int mapView;                /* view held while the CarPlay map streams; -1 = leave */
+    private final boolean mapValid;           /* tell the HMI the cluster has a valid map then */
     private final int bargraphMax;                    /* bargraph off when <= 0 */
     private final long bargraphStartM, bargraphCapM;
     private final boolean bargraphAdaptive;
@@ -68,11 +72,14 @@ public final class ClusterBridge {
         arrowView = c.on("arrow_view", true);
         frameUpdate = c.on("frame_update", false);
         yieldToFactory = c.on("yield_to_factory", true);
+        mapView = viewOption(c.str("map_view", "map"));
+        mapValid = c.on("map_valid", true);
         loadTable(c.str("rgi_table", "/mnt/app/c75cp/rgi-table.txt"));
         Log.i("bridge ready: street=" + street + " compass_fix=" + compassFix + " arrow_view=" + arrowView
             + " frame_update=" + frameUpdate + " angle_sign=" + maneuvers.angleSign + " table=" + table.size()
             + " current_street=" + currentStreet + " dest_distance=" + destDistance + " trip_time=" + tripTime
-            + " bargraph=" + bargraphMax + "/" + bargraphStyle + "/" + bargraphStartM + "m");
+            + " bargraph=" + bargraphMax + "/" + bargraphStyle + "/" + bargraphStartM + "m"
+            + " map_view=" + mapView + " map_valid=" + mapValid);
     }
 
     static boolean factoryGuiding() {
@@ -110,14 +117,16 @@ public final class ClusterBridge {
                 Log.i("maneuver idx=" + m.index + " type=" + m.type + " exit=" + m.exitAngle + " jt="
                     + m.junctionType + " side=" + m.drivingSide + " rgi=[" + key + "] " + rg);
             }
+            boolean map = mapStreaming();
             /* with the CarPlay map on the cluster, the map is the view: arrows would hide it */
-            if (arrowView) { if (mapStreaming()) restoreView(); else holdArrowView(); }
-            if (compassFix) holdCompassFlagOff();
+            if (arrowView && !map) holdArrowView();
+            if (compassFix && !map) holdCompassFlagOff();
             if (changed || now - lastAssert > 10000) {
-                cs.updateRgActive(true);
+                cs.updateRgActive(true);          /* the HUD needs it; the HMI then re-picks the view */
                 cs.updateCombiServiceHUDInfo(true);
                 lastAssert = now;
             }
+            if (map) holdMapView(); else letGoOfMap();
             /* distance and street the factory way, after the arrow; the refresh repaints the
              * navigation frame, which is what copies the arrow into the cluster's DDP2 bank */
             String st = m.afterRoad;
@@ -161,6 +170,7 @@ public final class ClusterBridge {
                 if (lastCurrentStreet != null) { cs.updateCurrentStreet(""); lastCurrentStreet = null; }
                 DSIResponseContainer.getInstance().setDistanceToNextManeuver(new DistanceToNextManeuver());
                 cs.updateRgActive(false);
+                letGoOfMap();
                 restoreView();
                 if (routeEnded) clearCompassFlag(); else restoreCompassFlag();
             }
@@ -335,6 +345,52 @@ public final class ClusterBridge {
 
     static boolean streamingState(String line) {
         return line != null && line.trim().equals("streaming");
+    }
+
+    static int viewOption(String v) {
+        if (v.equals("map")) return VIEW_MAP;
+        if (v.equals("kdk")) return VIEW_KDK;
+        return -1;
+    }
+
+    private int savedMostValid = -1, savedMapView = -1;
+    private String lastViewState = "";
+
+    /** While the CarPlay map streams during guidance: the HMI only allows its map views while
+     *  its own map stream is "valid" (ClusterViewMode.mostValid, set by mostAvailable), and
+     *  every updateRgActive re-picks a view, which then becomes the arrow. So mark the map
+     *  valid (the cluster does show a map: ours) and keep the view on it. Both are undone in
+     *  letGoOfMap. */
+    private void holdMapView() {
+        ClusterViewMode vm = cs.getClusterViewMode();
+        if (vm == null) return;
+        if (mapValid && !vm.isMostValid()) {
+            if (savedMostValid < 0) savedMostValid = 0;
+            cs.mostAvailable(true);
+        }
+        if (mapView >= 0 && vm.getCurrentViewMode() != mapView) {
+            if (savedMapView < 0) savedMapView = vm.getCurrentViewMode();
+            cs.getClusterInputListener().setFavoredViewMode(mapView, false);
+        }
+        logViewState(vm);
+    }
+
+    private void letGoOfMap() {
+        try {
+            if (savedMostValid == 0) cs.mostAvailable(false);
+            if (savedMapView >= 0) cs.getClusterInputListener().setFavoredViewMode(savedMapView, false);
+        } catch (Throwable t) {
+            Log.e("let go of map", t);
+        }
+        if (savedMostValid >= 0 || savedMapView >= 0) Log.i("cluster view given back (" + savedMapView + ")");
+        savedMostValid = -1;
+        savedMapView = -1;
+    }
+
+    private void logViewState(ClusterViewMode vm) {
+        String s = "view=" + vm.getCurrentViewMode() + " mapValid=" + vm.isMostValid() + " rgiValid="
+            + vm.isRgiValid() + " rg=" + vm.isRgActive() + " fallback=" + vm.isFallbackVisible();
+        if (!s.equals(lastViewState)) { Log.i("cluster " + s); lastViewState = s; }
     }
 
     private void holdArrowView() {

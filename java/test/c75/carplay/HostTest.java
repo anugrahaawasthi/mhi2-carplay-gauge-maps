@@ -209,6 +209,9 @@ public final class HostTest {
         check(c.on("bargraph", false), "yes");
         check(c.on("missing", true) && c.num("missing", 5) == 5, "defaults");
         check(Conf.load("/nonexistent").num("x", 3) == 3, "missing file");
+        check(ClusterBridge.viewOption("map") == 2, "map_view=map -> MAP");
+        check(ClusterBridge.viewOption("kdk") == 3, "map_view=kdk -> KDK");
+        check(ClusterBridge.viewOption("off") == -1, "map_view=off -> leave the view");
         check(ClusterBridge.streamingState("streaming"), "map state streaming");
         check(ClusterBridge.streamingState("streaming  "), "map state streaming, trailing blanks");
         check(!ClusterBridge.streamingState("ready"), "map state ready is not streaming");
