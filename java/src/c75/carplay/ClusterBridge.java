@@ -32,6 +32,8 @@ public final class ClusterBridge {
     static final int TM_RG_MODEL = 1141;
     static final int VIEW_ARROW = 1;
     static final String TEST_FILE = "/fs/tmpfs/c75cp-test";
+    /** The CarPlay cluster map's hook writes its stream state here (c75map). */
+    static final String MAP_STATE = "/tmp/mibr-carplay111.state";
 
     private final ClusterService cs;
     private final Maneuvers maneuvers;
@@ -108,7 +110,8 @@ public final class ClusterBridge {
                 Log.i("maneuver idx=" + m.index + " type=" + m.type + " exit=" + m.exitAngle + " jt="
                     + m.junctionType + " side=" + m.drivingSide + " rgi=[" + key + "] " + rg);
             }
-            if (arrowView) holdArrowView();
+            /* with the CarPlay map on the cluster, the map is the view: arrows would hide it */
+            if (arrowView) { if (mapStreaming()) restoreView(); else holdArrowView(); }
             if (compassFix) holdCompassFlagOff();
             if (changed || now - lastAssert > 10000) {
                 cs.updateRgActive(true);
@@ -304,6 +307,34 @@ public final class ClusterBridge {
         de.audi.atip.hmi.modelaccess.ChoiceModelApp m = tmModel();
         if (m != null) m.setValue(savedTm);
         savedTm = -1;
+    }
+
+    private long mapChecked;
+    private boolean mapOn;
+
+    /** True while c75map's player shows CarPlay's map on the cluster (checked every 2 s). */
+    private boolean mapStreaming() {
+        long now = System.currentTimeMillis();
+        if (now - mapChecked < 2000) return mapOn;
+        mapChecked = now;
+        String line = null;
+        BufferedReader r = null;
+        try {
+            File f = new File(MAP_STATE);
+            if (f.exists()) { r = new BufferedReader(new FileReader(f)); line = r.readLine(); }
+        } catch (Throwable t) {
+            line = null;
+        } finally {
+            if (r != null) try { r.close(); } catch (Throwable ignored) {}
+        }
+        boolean on = streamingState(line);
+        if (on != mapOn) Log.i("CarPlay map on the cluster: " + (on ? "streaming, arrow view left to the map" : "not streaming"));
+        mapOn = on;
+        return on;
+    }
+
+    static boolean streamingState(String line) {
+        return line != null && line.trim().equals("streaming");
     }
 
     private void holdArrowView() {

@@ -209,6 +209,11 @@ public final class HostTest {
         check(c.on("bargraph", false), "yes");
         check(c.on("missing", true) && c.num("missing", 5) == 5, "defaults");
         check(Conf.load("/nonexistent").num("x", 3) == 3, "missing file");
+        check(ClusterBridge.streamingState("streaming"), "map state streaming");
+        check(ClusterBridge.streamingState("streaming  "), "map state streaming, trailing blanks");
+        check(!ClusterBridge.streamingState("ready"), "map state ready is not streaming");
+        check(!ClusterBridge.streamingState("idle"), "map state idle");
+        check(!ClusterBridge.streamingState(null), "no map state file");
         check(ClusterBridge.etaMillis(1800000000L) == 1800000000000L, "eta seconds -> ms");
         check(ClusterBridge.etaMillis(1800000000000L) == 1800000000000L, "eta already ms");
         check(ClusterBridge.arrival(1000000L, 360) == 1360000L, "arrival = car clock + remaining");

@@ -1,0 +1,16 @@
+stream-player
+=============
+
+This is mib-cluster-map's player, unmodified: the binary from its v1.2.7 release
+(https://github.com/MacsInSpace/mib-cluster-map/releases/tag/v1.2.7, file
+ClusterMap/stream-player, SHA-256 41fd9bde4bacb5bc1d192f328e9deeaf2393997e9a14c2047cca41f279501e92).
+mhi2-c75-carplay's build downloads that release, checks both hashes and copies the file.
+
+Licence: GPL-3.0 (mib-cluster-map, MacsInSpace and contributors). It contains FFmpeg
+(H.264 decoding, statically linked, LGPL-2.1 or later).
+
+Source: the player/ folder of https://github.com/MacsInSpace/mib-cluster-map at tag
+v1.2.7, with its build script build_local.sh; FFmpeg's source is at https://ffmpeg.org.
+
+mhi2-c75-carplay runs it with its own settings (player.conf, copied to
+/tmp/gal_dualscreen.conf) and the window size on the command line (--size=WxH).

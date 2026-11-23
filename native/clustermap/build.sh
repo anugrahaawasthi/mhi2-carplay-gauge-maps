@@ -6,7 +6,7 @@
 #   sh native/clustermap/build.sh [OUTDIR] [unit libc.so.3 unit libsocket.so.3]
 #
 # Headers: $QNX_INC, or a sparse checkout of luka-dev/qnx65-armv7-toolchain (headers only,
-# pinned below) made into OUTDIR on first use. The link uses stub libraries that export just
+# pinned below) made into .cache/ on first use. The link uses stub libraries that export just
 # what the objects import, so it proves nothing about the unit; pass a unit's own
 # /proc/boot/libc.so.3 and /lib/libsocket.so.3 to prove every import exists on that firmware.
 set -eu
@@ -23,13 +23,15 @@ command -v "$CC" >/dev/null || { echo "need $CC (brew install arm-none-eabi-gcc 
 SDP_REPO=https://github.com/luka-dev/qnx65-armv7-toolchain
 SDP_REV=baa4522
 if [ -z "${QNX_INC:-}" ]; then
-  QNX_INC=$OUT/qnx65-sdp/sdp/target/qnx6/usr/include
+  CACHE=${C75_CACHE:-$H/../../.cache}
+  QNX_INC=$CACHE/qnx65-sdp/sdp/target/qnx6/usr/include
   if [ ! -f "$QNX_INC/dlfcn.h" ]; then
     echo "fetching the QNX 6.5 headers ($SDP_REPO @ $SDP_REV, headers only)"
-    rm -rf -- "${OUT:?}/qnx65-sdp"
-    git clone -q --filter=blob:none --no-checkout "$SDP_REPO" "$OUT/qnx65-sdp"
-    git -C "$OUT/qnx65-sdp" sparse-checkout set sdp/target/qnx6/usr/include
-    git -C "$OUT/qnx65-sdp" checkout -q "$SDP_REV"
+    mkdir -p "$CACHE"
+    rm -rf -- "${CACHE:?}/qnx65-sdp"
+    git clone -q --filter=blob:none --no-checkout "$SDP_REPO" "$CACHE/qnx65-sdp"
+    git -C "$CACHE/qnx65-sdp" sparse-checkout set sdp/target/qnx6/usr/include
+    git -C "$CACHE/qnx65-sdp" checkout -q "$SDP_REV"
   fi
 fi
 [ -f "$QNX_INC/dlfcn.h" ] || { echo "no QNX headers at $QNX_INC"; exit 1; }
@@ -50,6 +52,8 @@ for s in profile control video resync; do
   $CC $CF -I"$T/include" -c "$T/src/alt111_$s.c" -o "$B/alt111_$s.o"
 done
 $CC $CF -c "$H/launcher.c" -o "$B/launcher.o"
+# dmdt flush shim (c75map.sh check reads "dmdt gd" through a pipe)
+$CC $CF -Wextra -Werror -c "$H/dmdt_flush.c" -o "$B/dmdt_flush.o"
 OBJS="$B/gen2.o $B/alt111_profile.o $B/alt111_control.o $B/alt111_video.o $B/alt111_resync.o $B/launcher.o $B/c75gate.o $B/sha256.o"
 LIBGCC=$($CC -march=armv7-a -mfloat-abi=soft -print-libgcc-file-name)
 
@@ -57,7 +61,7 @@ LIBGCC=$($CC -march=armv7-a -mfloat-abi=soft -print-libgcc-file-name)
 # (libgcc's helpers are linked in statically and left out)
 $X-ld -r -o "$B/all.o" $OBJS "$LIBGCC" 2>/dev/null || $X-ld -r -o "$B/all.o" $OBJS
 SOCK=" accept bind connect getpeername getsockname getsockopt listen recv recvfrom recvmsg send sendmsg sendto setsockopt shutdown socket socketpair inet_ntoa inet_addr inet_aton inet_pton inet_ntop getaddrinfo freeaddrinfo gethostbyname "
-$X-nm -u "$B/all.o" | awk '{print $2}' | grep -v '^_GLOBAL_OFFSET_TABLE_$' | sort -u > "$B/imports.txt"
+$X-nm -u "$B/all.o" "$B/dmdt_flush.o" | awk 'NF==2 {print $2}' | grep -v '^_GLOBAL_OFFSET_TABLE_$' | sort -u > "$B/imports.txt"
 : > "$B/libc.S"; : > "$B/libsocket.S"
 while read -r n; do
   case "$SOCK" in *" $n "*) f=$B/libsocket.S ;; *) f=$B/libc.S ;; esac
@@ -75,6 +79,10 @@ $X-ld -shared -soname libc75map.so --no-undefined --hash-style=sysv \
   $OBJS "$LIBGCC" "$B/libc.so.3" "$B/libsocket.so.3"
 # QNX's own libraries carry e_flags 0x5000002 (EABI5); the linker writes the soft-float bit.
 python3 -I -c "import struct,sys;f=open(sys.argv[1],'r+b');f.seek(0x24);f.write(struct.pack('<I',0x5000002))" "$OUT/libc75map.so"
+
+$X-ld -shared -soname libdmdtflush.so --no-undefined --hash-style=sysv -o "$OUT/libdmdtflush.so" \
+  "$B/dmdt_flush.o" "$B/libc.so.3"
+python3 -I -c "import struct,sys;f=open(sys.argv[1],'r+b');f.seek(0x24);f.write(struct.pack('<I',0x5000002))" "$OUT/libdmdtflush.so"
 
 PY="python3 -I $H/../../tools/elfsyms.py"
 EXP=$($PY exports "$OUT/libc75map.so" | tr '\n' ' ')

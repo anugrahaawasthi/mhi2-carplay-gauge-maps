@@ -12,6 +12,11 @@ UNIT=""
 [ "${1:-}" = "--unit" ] && UNIT=$(cd "$2" && pwd)
 OUT=$H/out
 PKG=$OUT/c75cp
+MAP=$OUT/c75map
+# the CarPlay map's player: mib-cluster-map's own release build (GPL-3.0; FFmpeg LGPL-2.1+)
+PLAYER_TAG=v1.2.7
+PLAYER_ZIP_SHA256=1d58f0cd64d220bec5b35aadc4694055bdcc6f0c84c5cefe2596666340a0fa2e
+PLAYER_SHA256=41fd9bde4bacb5bc1d192f328e9deeaf2393997e9a14c2047cca41f279501e92
 VERSION=$(sed -n 's/.*VERSION = "\(.*\)".*/\1/p' java/src/c75/carplay/Activator.java)
 rm -rf "$OUT"; mkdir -p "$PKG"
 
@@ -29,6 +34,29 @@ echo "== native: libc75cp.so (QNX 6.5 armle-v7)"
 ULIBC=""; [ -n "$UNIT" ] && [ -f "$UNIT/libc.so.3" ] && ULIBC=$UNIT/libc.so.3
 sh native/build.sh "$OUT" $ULIBC
 cp "$OUT/libc75cp.so" "$PKG/"
+
+echo "== cluster map: host tests"
+cc -Wall -Wextra -Wno-unused-parameter -Inative native/sha256.c native/clustermap/c75gate.c \
+   tests/map_gate_test.c -o "$OUT/map_gate_test"
+AIRPLAY=""; [ -n "$UNIT" ] && [ -f "$UNIT/libairplay.so" ] && AIRPLAY=$UNIT/libairplay.so
+TMPDIR=$OUT "$OUT/map_gate_test" $AIRPLAY
+
+echo "== cluster map: libc75map.so (QNX 6.5 armle-v7, QNX 6.5 headers)"
+ULIBSOCKET=""; [ -n "$UNIT" ] && [ -f "$UNIT/libsocket.so.3" ] && ULIBSOCKET=$UNIT/libsocket.so.3
+sh native/clustermap/build.sh "$OUT" $ULIBC $ULIBSOCKET
+
+echo "== cluster map: stream-player (mib-cluster-map $PLAYER_TAG release, unmodified, pinned)"
+CACHE=${C75_CACHE:-$H/.cache}
+mkdir -p "$CACHE"
+ZIP=$CACHE/mib-cluster-map_$PLAYER_TAG.zip
+if [ ! -f "$ZIP" ]; then
+  curl -fsSL -o "$ZIP.part" "https://github.com/MacsInSpace/mib-cluster-map/releases/download/$PLAYER_TAG/mib-cluster-map_$PLAYER_TAG.zip" &&
+    mv "$ZIP.part" "$ZIP" || { rm -f "$ZIP.part"; echo "cannot download the player release"; exit 1; }
+fi
+[ "$(shasum -a 256 "$ZIP" | sed 's/ .*//')" = "$PLAYER_ZIP_SHA256" ] || { echo "ERROR: player release zip hash differs"; exit 1; }
+mkdir -p "$OUT/player"
+unzip -o -q "$ZIP" ClusterMap/stream-player -d "$OUT/player"
+[ "$(shasum -a 256 "$OUT/player/ClusterMap/stream-player" | sed 's/ .*//')" = "$PLAYER_SHA256" ] || { echo "ERROR: stream-player hash differs"; exit 1; }
 
 echo "== java: c75cp.jar (Java 1.4 class files, compiled against stubs)"
 mkdir -p "$OUT/java/stubs" "$OUT/java/cls" "$OUT/java/test"
@@ -64,10 +92,22 @@ sed -i.bak "s/^VERSION=.*/VERSION=$VERSION/" "$PKG/c75cp.sh" && rm -f "$PKG/c75c
   && shasum -a 256 libc75cp.so mm-ipod-c75.sh c75cp.jar c75cp.sh c75cp.conf > MANIFEST.sha256)
 echo "$VERSION" > "$PKG/VERSION"
 
+echo "== package: cluster map"
+mkdir -p "$MAP"
+cp "$OUT/libc75map.so" "$OUT/libdmdtflush.so" "$OUT/player/ClusterMap/stream-player" \
+   install/clustermap.sh install/player.conf install/c75map.sh "$MAP/"
+cp docs/STREAM-PLAYER.txt "$MAP/"
+(cd "$MAP" && M="libc75map.so libdmdtflush.so clustermap.sh stream-player player.conf c75map.sh" &&
+  shasum -a 1 $M > MANIFEST.sha1 && shasum -a 256 $M > MANIFEST.sha256)
+echo "$VERSION" > "$MAP/VERSION"
+
 echo "== installer: dry runs on a fake unit"
 sh tests/install_test.sh "$PKG"
+sh tests/map_install_test.sh "$MAP"
 
 echo
 echo "out/c75cp/ (version $VERSION):"
 cat "$PKG/MANIFEST.sha256"
+echo "out/c75map/:"
+cat "$MAP/MANIFEST.sha256"
 echo "BUILD=PASS"

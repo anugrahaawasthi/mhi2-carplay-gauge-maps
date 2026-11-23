@@ -26,7 +26,7 @@
 #endif
 
 /* c75cp: our folder; started by the hook (c75_launcher_start) only in clustermap=on */
-#define SUPERVISOR "/mnt/app/c75cp/map/clustermap.sh"
+#define SUPERVISOR "/mnt/app/c75map/clustermap.sh"
 #define LAUNCH_LOG "/tmp/c75cp-clustermap.log"
 
 static pid_t g_child = -1;

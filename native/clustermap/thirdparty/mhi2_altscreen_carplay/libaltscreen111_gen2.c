@@ -249,13 +249,13 @@ static int g_height = 376;
 static int g_width_mm = 200;
 static int g_height_mm = 74;
 static int g_fps = 30;
-static const char *g_fps_override_path = "/mnt/app/c75cp/map/mibr-carplay111-fps";
+static const char *g_fps_override_path = "/mnt/app/c75map/mibr-carplay111-fps";
 static int g_auto_show = 0;
 static int g_viewareas = 1;
-static const char *g_viewareas_marker = "/mnt/app/c75cp/map/mibr-carplay111-viewareas.enabled";
-static const char *g_safearea_config_path = "/mnt/app/c75cp/map/mibr-carplay111-safearea.conf";
-static const char *g_autoshow_disable_marker = "/mnt/app/c75cp/map/mibr-carplay111-autoshow.disabled";
-static const char *g_url_map_marker = "/mnt/app/c75cp/map/mibr-carplay111-url-map.enabled";
+static const char *g_viewareas_marker = "/mnt/app/c75map/mibr-carplay111-viewareas.enabled";
+static const char *g_safearea_config_path = "/mnt/app/c75map/mibr-carplay111-safearea.conf";
+static const char *g_autoshow_disable_marker = "/mnt/app/c75map/mibr-carplay111-autoshow.disabled";
+static const char *g_url_map_marker = "/mnt/app/c75map/mibr-carplay111-url-map.enabled";
 static const char *g_url_mode_path = "/tmp/mibr-alt111-url-mode";
 /*
  * Runtime navigation composition controls.
@@ -266,14 +266,14 @@ static const char *g_url_mode_path = "/tmp/mibr-alt111-url-mode";
  * persistent operation.  instructioncard is intentionally kept query-free,
  * matching observed Apple Simulator behaviour.
  */
-static const char *g_nav_query_enable_marker = "/mnt/app/c75cp/map/mibr-carplay111-nav-query.enabled";
-static const char *g_nav_surface_path = "/mnt/app/c75cp/map/mibr-carplay111-nav.surface";
-static const char *g_nav_eta_path = "/mnt/app/c75cp/map/mibr-carplay111-nav.showETA";
-static const char *g_nav_speed_path = "/mnt/app/c75cp/map/mibr-carplay111-nav.showSpeedLimit";
-static const char *g_nav_compass_path = "/mnt/app/c75cp/map/mibr-carplay111-nav.showCompass";
-static const char *g_nav_maneuver_path = "/mnt/app/c75cp/map/mibr-carplay111-nav.maneuverLayout";
-static const char *g_bit26_on_marker = "/mnt/app/c75cp/map/mibr-carplay111-bit26.force-on";
-static const char *g_bit26_off_marker = "/mnt/app/c75cp/map/mibr-carplay111-bit26.force-off";
+static const char *g_nav_query_enable_marker = "/mnt/app/c75map/mibr-carplay111-nav-query.enabled";
+static const char *g_nav_surface_path = "/mnt/app/c75map/mibr-carplay111-nav.surface";
+static const char *g_nav_eta_path = "/mnt/app/c75map/mibr-carplay111-nav.showETA";
+static const char *g_nav_speed_path = "/mnt/app/c75map/mibr-carplay111-nav.showSpeedLimit";
+static const char *g_nav_compass_path = "/mnt/app/c75map/mibr-carplay111-nav.showCompass";
+static const char *g_nav_maneuver_path = "/mnt/app/c75map/mibr-carplay111-nav.maneuverLayout";
+static const char *g_bit26_on_marker = "/mnt/app/c75map/mibr-carplay111-bit26.force-on";
+static const char *g_bit26_off_marker = "/mnt/app/c75map/mibr-carplay111-bit26.force-off";
 static char g_alt_uuid[96] = ALT_UUID_DEFAULT;
 static char g_alt_url[160] = ALT_URL_DEFAULT;
 static const char *g_log_path = "/tmp/altscreen111.log";
@@ -315,7 +315,7 @@ static const char *g2_diag_keyframe_marker = "/tmp/mibr-alt111-keyframe-only";
 static const char *g2_resync_enable_marker = "/tmp/mibr-alt111-resync.enabled";
 static const char *g2_resync_arm_marker = "/tmp/mibr-alt111-resync-arm";
 static const char *g2_d2_enable_marker = "/tmp/mibr-alt111-keyframe-policy.enabled";
-static const char *g2_d2_persist_marker = "/mnt/app/c75cp/map/mibr-alt111-keyframe-policy.enabled";
+static const char *g2_d2_persist_marker = "/mnt/app/c75map/mibr-alt111-keyframe-policy.enabled";
 
 #define G2_D2_EVENT_DELAY_MS 250u
 #define G2_D2_MIN_GAP_MS 1000u
@@ -1096,6 +1096,10 @@ static void set_active_session(AirPlayReceiverSessionRef s)
     old = g_active_session;
     g_active_session = keep;
     pthread_mutex_unlock(&g_lock);
+    /* c75cp: with the stock teardown rule the reference is dropped at the whole-session
+     * teardown; dropping a previous session here (inside the next SETUP) is the late
+     * finalize the K3346 black screen points at, so make it visible in the log. */
+    if (old && s) logf_u2("c75cp: WARNING previous session %p released at SETUP of %p", (void *)old, (void *)s);
     if (old) p_CFRelease(old);
 }
 
@@ -3472,7 +3476,9 @@ static OSStatus mibr_session_setup(AirPlayReceiverSessionRef s, CFDictionaryRef 
 
     if(stockResp && c75_advertise())set_reference_enabled_features((CFMutableDictionaryRef)stockResp);   /* c75cp */
 
-    hasAlt=g_enabled && contains_stream111(request,&altDesc,&other);
+    /* c75cp: passive never takes the cluster stream, even when an iPhone that saw the
+     * display in an earlier "on" session asks for it: stock answers (it ignores type 111) */
+    hasAlt=g_enabled && c75_advertise() && contains_stream111(request,&altDesc,&other);
     if(!hasAlt){
         if(outResponse)*outResponse=stockResp;
         else if(stockResp)p_CFRelease(stockResp);
