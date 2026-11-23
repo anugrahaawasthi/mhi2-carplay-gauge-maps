@@ -364,7 +364,13 @@ static void logf_u2(const char *fmt, ...)
     if (n < 0) return;
     if ((size_t)n >= sizeof(buf) - 2) n = (int)sizeof(buf) - 2;
     buf[n++] = '\n';
-    fd = open(g_log_path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    /* c75cp: /tmp is RAM (/dev/shmem, no rename): start the file again at 1 MB */
+    {
+        struct stat lst;
+        int flags = O_WRONLY | O_CREAT | O_APPEND;
+        if (stat(g_log_path, &lst) == 0 && lst.st_size > 1024 * 1024) flags |= O_TRUNC;
+        fd = open(g_log_path, flags, 0644);
+    }
     if (fd >= 0) { (void)write(fd, buf, (size_t)n); close(fd); }
     if (g_c75_mode != C75_MAP_OFF) c75_map_persist(buf, (size_t)n);   /* c75cp */
 }
