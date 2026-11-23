@@ -9,4 +9,5 @@ public final class Navigation {
     public de.audi.tghu.navi.app.cluster.DSIKOMOManager getDSIKOMOManager() { return null; }
     public de.audi.tghu.navi.app.cluster.ClusterService getClusterService() { return null; }
     public de.audi.tghu.navi.app.cluster.GfxStreamController getGfxStreamController() { return null; }
+    public de.audi.tghu.navi.app.guidance.Vehicle getVehicle() { return null; }
 }

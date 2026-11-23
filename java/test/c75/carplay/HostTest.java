@@ -219,6 +219,12 @@ public final class HostTest {
         check(!ClusterBridge.heartbeatFresh(10000, 8000, 1500), "heartbeat unchanged 2 s: not live");
         check(!ClusterBridge.heartbeatFresh(10000, 0, 1500), "heartbeat never seen: not live");
         check(!ClusterBridge.heartbeatFresh(5000, 9000, 1500), "clock went back: not live");
+        check(ClusterBridge.streetOption("blank").equals("blank"), "map_street=blank");
+        check(ClusterBridge.streetOption("on").equals("on"), "map_street=on");
+        check(ClusterBridge.streetOption("weird").equals("off"), "map_street unknown -> off");
+        check(ClusterBridge.streetMode(true, "blank", true).equals("blank"), "map shows: the map's street option");
+        check(ClusterBridge.streetMode(false, "blank", true).equals("on"), "no map: global street=1");
+        check(ClusterBridge.streetMode(false, "blank", false).equals("off"), "no map: global street=0");
         check(ClusterBridge.viewOption("map") == 2, "map_view=map -> MAP");
         check(ClusterBridge.viewOption("kdk") == 3, "map_view=kdk -> KDK");
         check(ClusterBridge.viewOption("off") == -1, "map_view=off -> leave the view");

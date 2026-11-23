@@ -54,6 +54,11 @@ public final class ClusterBridge {
      * route-start arrow over the CarPlay map; each alone does not. At guidance start with the map
      * up, the one HUD-info call therefore goes later, on its own. */
     private final String mapHudFirst;          /* delay | now | never */
+    /* while the CarPlay map shows: the cluster's street line. "blank" empties it; "off" leaves the
+     * car's own road name there; "on" shows the iPhone's turn-into street (as street=1 does) */
+    private final String mapStreet;            /* blank | off | on */
+    private final boolean mapCurrentStreet;
+    private boolean blankedStreet;             /* we emptied the line: the car's road goes back after */
     private final long mapHudDelayMs;
     private long hudDueAt;                     /* deferred HUD info, 0 = none */
     private GfxGate gate;
@@ -93,6 +98,8 @@ public final class ClusterBridge {
         mapAssert = c.on("map_assert", true);
         mapHud = c.on("map_hud", false);
         mapHudFirst = c.str("map_hud_first", "delay");
+        mapStreet = streetOption(c.str("map_street", "blank"));
+        mapCurrentStreet = c.on("map_current_street", false);
         mapHudDelayMs = Math.max(1, c.num("map_hud_delay_s", 5)) * 1000L;
         mapDistance = c.on("map_distance", true);
         mapTrip = c.on("map_trip", true);
@@ -105,7 +112,8 @@ public final class ClusterBridge {
             + " map_view=" + mapView + " map_valid=" + mapValid + " map_compass_fix=" + mapCompassFix
             + " map_gfx_gate=" + mapGfxGate + " map_tick=" + mapTick + " map_assert=" + mapAssert
             + " map_hud=" + mapHud + " map_hud_first=" + mapHudFirst + "/" + mapHudDelayMs + "ms"
-            + " map_distance=" + mapDistance + " map_trip=" + mapTrip + " map_rgi=" + mapRgi);
+            + " map_distance=" + mapDistance + " map_trip=" + mapTrip + " map_rgi=" + mapRgi
+            + " map_street=" + mapStreet + " map_current_street=" + mapCurrentStreet);
     }
 
     static boolean factoryGuiding() {
@@ -171,21 +179,30 @@ public final class ClusterBridge {
             DistanceToNextManeuver d = new DistanceToNextManeuver();
             d.showDistance = dist >= 0;
             d.distance = dist < 0 ? 0 : (int) Math.min(dist, Integer.MAX_VALUE);
-            boolean hasStreet = street && st != null && st.length() > 0;
+            String streetMode = streetMode(map, mapStreet, street);
+            boolean blank = streetMode.equals("blank");
+            boolean hasStreet = streetMode.equals("on") && st != null && st.length() > 0;
+            if (blankedStreet && !blank) restoreCarStreet();          /* the map went, the route goes on */
             int bar = bargraph(dist, (m.index == firstCurrent(rg)) ? rg.executeDist : -1, m.type);
             /* showBargraph gates both the "turn into" street and the bargraph value */
             d.showBargraph = hasStreet || bar >= 0;
             d.bargraph = bar;
             if (!map || mapDistance || acquired) {
                 if (hasStreet) cs.updateTurnToStreet(st, false);
+                else if (blank) blankStreetLine(d);
                 DSIResponseContainer.getInstance().setDistanceToNextManeuver(d);
                 cs.refreshDistanceToNextManeuver();
-                trace(map, "distance " + d.distance + " bar " + bar + (hasStreet ? " street" : ""));
+                trace(map, "distance " + d.distance + " bar " + bar + (hasStreet ? " street" : blank ? " street line empty" : ""));
             }
 
-            if (currentStreet && rg.road != null && !rg.road.equals(lastCurrentStreet)) {
-                cs.updateCurrentStreet(rg.road);
-                lastCurrentStreet = rg.road;
+            boolean curOn = !blank && (map ? mapCurrentStreet : currentStreet);
+            if (curOn) {
+                if (rg.road != null && !rg.road.equals(lastCurrentStreet)) {
+                    cs.updateCurrentStreet(rg.road);
+                    lastCurrentStreet = rg.road;
+                }
+            } else {
+                lastCurrentStreet = null;         /* not ours on the line now: sent again once it is */
             }
             if (changed || now - lastTripPush > 5000) {
                 if (!map || mapTrip || acquired) { pushTrip(rg); trace(map, "trip"); }
@@ -216,19 +233,56 @@ public final class ClusterBridge {
             cs.updateRGIString(null);
             if (!factoryGuiding()) {
                 clearTrip();
-                if (lastCurrentStreet != null) { cs.updateCurrentStreet(""); lastCurrentStreet = null; }
+                boolean streetTouched = blankedStreet || lastCurrentStreet != null;
+                lastCurrentStreet = null;
                 DSIResponseContainer.getInstance().setDistanceToNextManeuver(new DistanceToNextManeuver());
                 cs.updateRgActive(false);
+                if (streetTouched) restoreCarStreet();    /* not guiding now: sent to the cluster at once */
                 restoreView();
                 if (routeEnded) clearCompassFlag(); else restoreCompassFlag();
             }
         } catch (Throwable t) {
             Log.e("release", t);
         }
+        blankedStreet = false;            /* factory guidance (or the restore above) owns the line */
         Log.i("released cluster/HUD (" + why + ")");
     }
 
     public boolean owning() { return owning; }
+
+    /*
+     * The cluster's street line shows the turn-into street when there is one, else the current
+     * street. Only two HMI calls send them: updateCurrentStreet (sends at once only while nothing
+     * guides) and refreshDistanceToNextManeuver. While we guide, the car's navigation therefore
+     * only stores its road name (Vehicle.refreshCurrentStreet), and it reaches the cluster with
+     * our next distance refresh. Emptying both stored streets just before each refresh keeps the
+     * line empty without polling and without a moment in which the car's name shows.
+     * The bargraph branch sends only the turn-into street, so the first time (when the cluster
+     * may still hold the car's name) one refresh without the bargraph goes first.
+     */
+    private void blankStreetLine(DistanceToNextManeuver d) {
+        cs.updateTurnToStreet("", false);
+        cs.updateCurrentStreet("");
+        if (!blankedStreet && d.showBargraph) {
+            DistanceToNextManeuver p = new DistanceToNextManeuver();
+            p.showDistance = d.showDistance;
+            p.distance = d.distance;
+            p.showBargraph = false;
+            p.bargraph = -1;
+            DSIResponseContainer.getInstance().setDistanceToNextManeuver(p);
+            cs.refreshDistanceToNextManeuver();
+        }
+        if (!blankedStreet) Log.i("street line emptied while the CarPlay map shows");
+        blankedStreet = true;
+    }
+
+    /** The car's own road name (what its navigation would show) back on the line. */
+    private void restoreCarStreet() {
+        blankedStreet = false;
+        String s = CarStreet.get();
+        cs.updateCurrentStreet(s == null ? "" : s);
+        Log.i("street line: car road name back" + (s == null ? " (none known)" : ""));
+    }
 
     private static int firstCurrent(RouteGuidance rg) { return rg.current.length > 0 ? rg.current[0] : -1; }
 
@@ -395,6 +449,15 @@ public final class ClusterBridge {
     /** The hook's heartbeat counter changed within maxAgeMs, by our own clock. */
     static boolean heartbeatFresh(long now, long changedAt, long maxAgeMs) {
         return changedAt > 0 && now >= changedAt && now - changedAt <= maxAgeMs;
+    }
+
+    static String streetOption(String v) {
+        return v.equals("on") || v.equals("blank") ? v : "off";
+    }
+
+    /** The street-line mode for this update: the map's own option while the map shows. */
+    static String streetMode(boolean map, String mapStreetOpt, boolean street) {
+        return map ? mapStreetOpt : (street ? "on" : "off");
     }
 
     static int viewOption(String v) {
