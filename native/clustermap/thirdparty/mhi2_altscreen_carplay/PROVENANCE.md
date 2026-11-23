@@ -53,3 +53,10 @@ whole-session teardown rule; a SHA-256 check of libairplay.so (K3341 MU1426 buil
 `34503a9f…e949`); passive never advertises or takes the second display; guards (disable,
 safe modes, replug kill switch, bad-session counter); the owner check in the constructor;
 hide-nav removed; paths moved to /mnt/app/c75map; a persistent, rate-limited log copy.
+
+From the K3341 dio_manager (MU1426): a session's finalize is posted to dio_manager's own
+thread as CAirPlayServiceEvent_SessionFinalized without the session pointer, and its
+handler calls tearDownTheSession() -> signalStopAirPlayMainThread(). So the hook never
+releases a previous session inside a new SETUP (it keeps it instead), and it resolves the
+functions it interposes only from another library (c75_next), returning silently in a
+process without libairplay (dio_manager spawns mdnsd, which may inherit LD_PRELOAD).

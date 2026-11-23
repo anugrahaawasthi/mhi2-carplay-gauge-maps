@@ -758,6 +758,20 @@ static void *sym_next(const char *name)
     return p;
 }
 
+/* c75cp: the next definition of one of the functions this library exports, and never our
+ * own (RTLD_DEFAULT finds ours first, since we are preloaded): NULL when no other library
+ * in the process has it, as in mdnsd, so nothing can call itself in a loop. */
+static void *c75_next(const char *name)
+{
+    void *p = dlsym(RTLD_NEXT, name);
+    Dl_info a, b;
+    if (!p) return NULL;
+    memset(&a, 0, sizeof a);
+    memset(&b, 0, sizeof b);
+    if (!dladdr(p, &a) || !dladdr((void *)c75_next, &b)) return NULL;
+    return a.dli_fbase != b.dli_fbase ? p : NULL;
+}
+
 static int init_api(void)
 {
 #define RESOLVE(dst, name) do { dst = (void *)sym_next(name); if (!(dst)) { logf_u2("missing symbol %s", name); return -1; } } while (0)
@@ -1096,10 +1110,18 @@ static void set_active_session(AirPlayReceiverSessionRef s)
     old = g_active_session;
     g_active_session = keep;
     pthread_mutex_unlock(&g_lock);
-    /* c75cp: with the stock teardown rule the reference is dropped at the whole-session
-     * teardown; dropping a previous session here (inside the next SETUP) is the late
-     * finalize the K3346 black screen points at, so make it visible in the log. */
-    if (old && s) logf_u2("c75cp: WARNING previous session %p released at SETUP of %p", (void *)old, (void *)s);
+    /* c75cp: never release a previous session while a new one is being set up. Its
+     * finalize reaches dio_manager as CAirPlayServiceEvent_SessionFinalized, which carries
+     * no session pointer: onEvent_sessionFinalized -> tearDownTheSession() ->
+     * signalStopAirPlayMainThread() stops the AirPlay thread under the NEW session (the
+     * likely K3346 black screen). With the stock teardown rule our reference is dropped at
+     * the whole-session teardown, so this should not happen; if it does, leaking one
+     * session object is harmless and releasing it is not. */
+    if (old && s) {
+        logf_u2("c75cp: WARNING previous session %p still held at SETUP of %p: kept (not released)",
+                (void *)old, (void *)s);
+        return;
+    }
     if (old) p_CFRelease(old);
 }
 
@@ -2256,7 +2278,7 @@ CFDictionaryRef AirPlayCopyServerInfo(AirPlayReceiverSessionRef session, CFArray
     CFMutableArrayRef displays=NULL;
     int advertised_fps;
 
-    if(!g_real_serverinfo)g_real_serverinfo=(fn_serverinfo_t)sym_next("AirPlayCopyServerInfo");
+    if(!g_real_serverinfo)g_real_serverinfo=(fn_serverinfo_t)c75_next("AirPlayCopyServerInfo");   /* c75cp */
     if(!g_real_serverinfo){
         logf_u2("AirPlayCopyServerInfo stock delegate unavailable");
         if(outErr)*outErr=-1;
@@ -3162,7 +3184,7 @@ static int install_arm_hook(void *target, void *replacement, void **trampoline, 
 static OSStatus call_stock_setup(AirPlayReceiverSessionRef s, CFDictionaryRef request, CFDictionaryRef *outResponse)
 {
     fn_setup_t fn = g_setup_trampoline ? g_setup_trampoline : g_real_setup;
-    if(!fn) fn = g_real_setup = (fn_setup_t)sym_next("AirPlayReceiverSessionSetup");   /* c75cp: fail-closed */
+    if(!fn) fn = g_real_setup = (fn_setup_t)c75_next("AirPlayReceiverSessionSetup");   /* c75cp: fail-closed */
     if(!fn){
         logf_u2("FATAL no stock SessionSetup delegate");
         return -1;
@@ -3173,7 +3195,7 @@ static OSStatus call_stock_setup(AirPlayReceiverSessionRef s, CFDictionaryRef re
 static OSStatus call_stock_start(AirPlayReceiverSessionRef s, void *info)
 {
     fn_start_t fn = g_start_trampoline ? g_start_trampoline : g_real_start;
-    if(!fn) fn = g_real_start = (fn_start_t)sym_next("AirPlayReceiverSessionStart");   /* c75cp: fail-closed */
+    if(!fn) fn = g_real_start = (fn_start_t)c75_next("AirPlayReceiverSessionStart");   /* c75cp: fail-closed */
     if(!fn){
         logf_u2("FATAL no stock SessionStart delegate");
         return -1;
@@ -3184,7 +3206,7 @@ static OSStatus call_stock_start(AirPlayReceiverSessionRef s, void *info)
 static void call_stock_teardown(AirPlayReceiverSessionRef s, CFDictionaryRef request, OSStatus reason, Boolean *outDone)
 {
     fn_teardown_t fn = g_teardown_trampoline ? g_teardown_trampoline : g_real_teardown;
-    if(!fn) fn = g_real_teardown = (fn_teardown_t)sym_next("AirPlayReceiverSessionTearDown");   /* c75cp: fail-closed */
+    if(!fn) fn = g_real_teardown = (fn_teardown_t)c75_next("AirPlayReceiverSessionTearDown");   /* c75cp: fail-closed */
     if(!fn){
         logf_u2("FATAL no stock SessionTearDown delegate");
         if(outDone)*outDone=1;
@@ -3200,7 +3222,7 @@ static OSStatus call_stock_session_control(AirPlayReceiverSessionRef session, ui
 {
     fn_session_control_t fn=g_session_control_trampoline?
         g_session_control_trampoline:g_real_session_control;
-    if(!fn) fn = g_real_session_control = (fn_session_control_t)sym_next("AirPlayReceiverSessionControl");   /* c75cp */
+    if(!fn) fn = g_real_session_control = (fn_session_control_t)c75_next("AirPlayReceiverSessionControl");   /* c75cp */
     if(!fn){
         logf_u2("FATAL no stock SessionControl delegate");
         return -1;
@@ -3374,7 +3396,7 @@ static OSStatus call_stock_platform_control(AirPlayReceiverSessionRef session, u
 {
     fn_platform_control_t fn=g_platform_control_trampoline?
         g_platform_control_trampoline:g_real_platform_control;
-    if(!fn) fn = g_real_platform_control = (fn_platform_control_t)sym_next("AirPlayReceiverSessionPlatformControl");   /* c75cp */
+    if(!fn) fn = g_real_platform_control = (fn_platform_control_t)c75_next("AirPlayReceiverSessionPlatformControl");   /* c75cp */
     if(!fn){
         logf_u2("FATAL no stock PlatformControl delegate");
         return -1;
@@ -3624,7 +3646,7 @@ OSStatus AirPlayReceiverSessionSetNightMode(AirPlayReceiverSessionRef s, int nig
     static fn_set_night_mode_t real;
     OSStatus rc;
 
-    if(!real)real=(fn_set_night_mode_t)dlsym(RTLD_NEXT,"AirPlayReceiverSessionSetNightMode");
+    if(!real)real=(fn_set_night_mode_t)c75_next("AirPlayReceiverSessionSetNightMode");   /* c75cp */
     if(!real){
         logf_u2("SetNightMode: stock function not found");
         return -1;
@@ -3661,7 +3683,7 @@ OSStatus AES_CBCFrame_Init(void *ctx, const uint8_t key[16], const uint8_t iv[16
 {
     void *ra=__builtin_return_address(0);
     OSStatus e;
-    if(!g_real_aes_cbc_init)g_real_aes_cbc_init=(fn_aes_cbc_init_t)sym_next("AES_CBCFrame_Init");
+    if(!g_real_aes_cbc_init)g_real_aes_cbc_init=(fn_aes_cbc_init_t)c75_next("AES_CBCFrame_Init");   /* c75cp */
     if(!g_real_aes_cbc_init)return -6700;   /* c75cp: kUnknownErr, never a NULL call */
     e=g_real_aes_cbc_init(ctx,key,iv,encrypt);
     if(g_enabled && e==K_NO_ERR && !encrypt && g_security_fn &&
@@ -3699,18 +3721,23 @@ static void altscreen111_init(void)
 {
     char active_url[384];
     void *setup,*start,*td,*platform,*control;
+    /* c75cp: only in the CarPlay process itself, and silently: dio_manager spawns mdnsd,
+     * which may inherit LD_PRELOAD. No signal change, state file, log or guard count there. */
+    g_real_setup=(fn_setup_t)c75_next("AirPlayReceiverSessionSetup");
+    if(!g_real_setup){ g_enabled=0; return; }
+    {
+        const char *own=getenv("CLUSTERMAP_CARPLAY_OWNER");
+        if(own && atol(own)!=(long)getpid()){ g_enabled=0; return; }
+    }
     signal(SIGPIPE,SIG_IGN);
     /* c75cp: the stock delegates first, so no early return below can leave the exported
      * wrappers without them (upstream returned -1 then, which breaks CarPlay). */
-    g_real_setup=(fn_setup_t)sym_next("AirPlayReceiverSessionSetup");
-    g_real_start=(fn_start_t)sym_next("AirPlayReceiverSessionStart");
-    g_real_teardown=(fn_teardown_t)sym_next("AirPlayReceiverSessionTearDown");
-    g_real_platform_control=(fn_platform_control_t)sym_next("AirPlayReceiverSessionPlatformControl");
-    g_real_session_control=(fn_session_control_t)sym_next("AirPlayReceiverSessionControl");
-    {   /* c75cp: only in dio_manager itself, never in a process it spawns */
+    g_real_start=(fn_start_t)c75_next("AirPlayReceiverSessionStart");
+    g_real_teardown=(fn_teardown_t)c75_next("AirPlayReceiverSessionTearDown");
+    g_real_platform_control=(fn_platform_control_t)c75_next("AirPlayReceiverSessionPlatformControl");
+    g_real_session_control=(fn_session_control_t)c75_next("AirPlayReceiverSessionControl");
+    {   /* c75cp: mark this process as the owner; children inherit it and skip */
         char me[24];
-        const char *own=getenv("CLUSTERMAP_CARPLAY_OWNER");
-        if(own && atol(own)!=(long)getpid()){ g_enabled=0; return; }
         snprintf(me,sizeof me,"%ld",(long)getpid());
         (void)setenv("CLUSTERMAP_CARPLAY_OWNER",me,1);   /* children inherit it and skip */
     }
@@ -3826,11 +3853,11 @@ static void altscreen111_init(void)
      */
     if(start_capture_server()!=0)
         logf_u2("GEN2 diagnostic H264 capture mirror unavailable; production path unchanged");
-    setup=sym_next("AirPlayReceiverSessionSetup");
-    start=sym_next("AirPlayReceiverSessionStart");
-    td=sym_next("AirPlayReceiverSessionTearDown");
-    platform=sym_next("AirPlayReceiverSessionPlatformControl");
-    control=sym_next("AirPlayReceiverSessionControl");
+    setup=c75_next("AirPlayReceiverSessionSetup");
+    start=c75_next("AirPlayReceiverSessionStart");
+    td=c75_next("AirPlayReceiverSessionTearDown");
+    platform=c75_next("AirPlayReceiverSessionPlatformControl");
+    control=c75_next("AirPlayReceiverSessionControl");
     g_make_mode_state=(fn_make_mode_state_t)sym_next("AirPlayReceiverSessionMakeModeStateFromDictionary");
     g_real_setup=(fn_setup_t)setup;
     g_real_start=(fn_start_t)start;
