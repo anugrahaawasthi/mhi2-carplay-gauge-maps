@@ -106,6 +106,10 @@ public final class Maneuvers {
         int deg = m.exitAngle != RouteGuidance.UNKNOWN ? m.exitAngle : defaultDegrees(m.type);
         if (main == ARRIVED || main == FOLLOW_STREET) deg = 0;
         int direction = dir(deg);
+        if (main == UTURN) {    /* a side too (car test sweep): 64 = U-turn to the left, as
+                                 * driven in right-hand traffic; 192 = to the right; 0 draws nothing */
+            return new short[] {UTURN, (short) (m.drivingSide == 1 ? 192 : 64), NO_Z};
+        }
         if (main == FORK_2) {   /* a side: 64 = keep left, 192 = keep right */
             boolean left = m.type == KEEP_LEFT || m.type == CHANGE_HIGHWAY_LEFT
                 || (m.type == CHANGE_HIGHWAY && m.exitAngle * angleSign < 0);

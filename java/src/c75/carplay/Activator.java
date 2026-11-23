@@ -19,7 +19,7 @@ import java.io.FileWriter;
  * once the HMI has run with it for HEALTHY_MS.
  */
 public final class Activator implements BundleActivator, StreamTail.Sink {
-    public static final String VERSION = "0.1.6";
+    public static final String VERSION = "0.1.7";
     static final String STREAM = "/dev/shmem/c75cp-rg.stream";
     static final String BOOTCOUNT = "/mnt/ota/c75cp/bootcount";
     static final long HEALTHY_MS = 60000;
@@ -89,7 +89,7 @@ public final class Activator implements BundleActivator, StreamTail.Sink {
                 if (tail.poll(this) > 0) lastData = now;
                 if (bridge != null) {
                     if (dirty) { dirty = false; bridge.update(rg); }
-                    else if (bridge.owning() && now - lastData > staleMs) bridge.release("no data for " + staleMs / 1000 + " s");
+                    else if (bridge.owning() && now - lastData > staleMs) bridge.release("no data for " + staleMs / 1000 + " s", true);
                     bridge.pollTestFile();
                 }
                 if (capture != null) capture.poll(bridge != null && bridge.owning());

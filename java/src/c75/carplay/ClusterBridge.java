@@ -85,7 +85,7 @@ public final class ClusterBridge {
                 return;
             }
             RouteGuidance.Maneuver m = rg.guiding() ? rg.next() : null;
-            if (m == null) { release("no route"); return; }
+            if (m == null) { release("no route", true); return; }
 
             short[] rgi = (short[]) table.get(new Integer(m.type));
             if (rgi == null) rgi = maneuvers.encode(m);
@@ -140,7 +140,13 @@ public final class ClusterBridge {
         }
     }
 
-    public synchronized void release(String why) {
+    /** Gives the cluster/HUD back. routeEnded: the phone is no longer guiding (route ended, no
+     *  data), so the "phone navigates" flag (model 1141) must say so; otherwise (factory takes
+     *  over, options changed) the value found before is put back. Car test 2026-11-22: always
+     *  restoring left the flag at 1 after every route and the cluster stuck on its compass. */
+    public synchronized void release(String why) { release(why, false); }
+
+    public synchronized void release(String why, boolean routeEnded) {
         if (!owning) return;
         owning = false;
         try {
@@ -151,7 +157,7 @@ public final class ClusterBridge {
                 DSIResponseContainer.getInstance().setDistanceToNextManeuver(new DistanceToNextManeuver());
                 cs.updateRgActive(false);
                 restoreView();
-                restoreCompassFlag();
+                if (routeEnded) clearCompassFlag(); else restoreCompassFlag();
             }
         } catch (Throwable t) {
             Log.e("release", t);
@@ -274,6 +280,12 @@ public final class ClusterBridge {
         if (savedTm < 0) savedTm = m.getValue();
         m.setValue(0);
         Log.d("model 1141 " + savedTm + " -> 0");
+    }
+
+    private void clearCompassFlag() {
+        de.audi.atip.hmi.modelaccess.ChoiceModelApp m = tmModel();
+        if (m != null && m.getValue() != 0) m.setValue(0);
+        savedTm = -1;
     }
 
     private void restoreCompassFlag() {

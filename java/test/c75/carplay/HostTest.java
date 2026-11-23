@@ -149,7 +149,8 @@ public final class HostTest {
             "21 0 -128 -64 64", "roundabout, right-hand traffic");
         eq(Maneuvers.join(mv.encode(man(Maneuvers.ENTER_ROUNDABOUT, 90, new int[0], 1))), "22 192 -128",
             "roundabout, left-hand traffic");
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.U_TURN, U, new int[0], 0))), "25 128 -1", "u-turn");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.U_TURN, U, new int[0], 0))), "25 64 -1", "u-turn left, right-hand traffic (car-tested)");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.UTURN_WHEN_POSSIBLE, 180, new int[0], 1))), "25 192 -1", "u-turn right, left-hand traffic");
         eq(Maneuvers.join(mv.encode(man(Maneuvers.ARRIVE_AT_DEST, 45, new int[0], 0))), "3 0 -1", "arrival");
         eq(Maneuvers.join(mv.encode(man(Maneuvers.HIGHWAY_OFF_RIGHT, U, new int[0], 0))), "15 224 -1", "exit right");
         eq(Maneuvers.join(mv.encode(man(Maneuvers.OFF_RAMP, -30, new int[0], 0))), "16 21 -1", "off ramp by angle");
