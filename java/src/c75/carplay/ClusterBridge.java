@@ -58,7 +58,7 @@ public final class ClusterBridge {
         tripTime = c.str("trip_time", "auto");
         bargraphMax = c.on("bargraph", true) ? Math.min(254, c.num("bargraph_max", 254)) : 0;
         bargraphStartM = Math.max(30, c.meters("bargraph_start", 402));       /* 0.25 mi */
-        bargraphCapM = Math.max(bargraphStartM, c.meters("bargraph_max_start", 1609)); /* 1 mi */
+        bargraphCapM = c.meters("bargraph_max_start", 0);                    /* 0 = follow the phone */
         bargraphAdaptive = c.on("bargraph_follow_phone", true);
         compassFix = c.on("compass_fix", true);
         arrowView = c.on("arrow_view", true);
@@ -170,10 +170,13 @@ public final class ClusterBridge {
 
     /** Bar value for the cluster/HUD (car test: the cell takes 0..254, 255 = invalid; it is
      *  full at the start and empties at the maneuver). The start is where the phone itself
-     *  said "execute" for this maneuver, never more than bargraph_max_start; without that,
+     *  said "execute" for this maneuver (as native CarPlay cluster integrations follow the
+     *  phone's final approach), optionally limited by bargraph_max_start; without that,
      *  bargraph_start. */
     int bargraph(long distM, long executeDist) {
-        long start = (bargraphAdaptive && executeDist > 0) ? Math.min(executeDist, bargraphCapM) : bargraphStartM;
+        long start = bargraphStartM;
+        if (bargraphAdaptive && executeDist > 0)
+            start = bargraphCapM > 0 ? Math.min(executeDist, bargraphCapM) : executeDist;
         return barValue(bargraphMax, start, distM);
     }
 
