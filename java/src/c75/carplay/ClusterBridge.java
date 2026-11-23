@@ -337,17 +337,7 @@ public final class ClusterBridge {
         long now = System.currentTimeMillis();
         if (now - mapChecked < 2000) return mapOn;
         mapChecked = now;
-        String line = null;
-        BufferedReader r = null;
-        try {
-            File f = new File(MAP_STATE);
-            if (f.exists()) { r = new BufferedReader(new FileReader(f)); line = r.readLine(); }
-        } catch (Throwable t) {
-            line = null;
-        } finally {
-            if (r != null) try { r.close(); } catch (Throwable ignored) {}
-        }
-        boolean on = streamingState(line);
+        boolean on = streamingState(readSmall(MAP_STATE));
         if (on != mapOn) Log.i("CarPlay map on the cluster: " + (on ? "streaming, arrow view left to the map" : "not streaming"));
         mapOn = on;
         return on;
@@ -433,19 +423,34 @@ public final class ClusterBridge {
      *  dio_manager leaves "streaming" in the state file, but its heartbeat stops. */
     private boolean mapLive() {
         if (!mapStreaming()) { hbChangedAt = 0; return false; }
-        String v = null;
-        BufferedReader r = null;
-        try {
-            File f = new File(MAP_HEARTBEAT);
-            if (f.exists()) { r = new BufferedReader(new FileReader(f)); v = r.readLine(); }
-        } catch (Throwable t) {
-            v = null;
-        } finally {
-            if (r != null) try { r.close(); } catch (Throwable ignored) {}
-        }
         long now = System.currentTimeMillis();
-        if (v != null && !v.equals(hbLast)) { hbLast = v; hbChangedAt = now; }
+        /* sampled every 500 ms (not every 200 ms tick): well inside the 2 s gate lease */
+        if (now - hbSampled >= 500 || now < hbSampled) {
+            hbSampled = now;
+            String v = readSmall(MAP_HEARTBEAT);
+            if (v != null && !v.equals(hbLast)) { hbLast = v; hbChangedAt = now; }
+        }
         return heartbeatFresh(now, hbChangedAt, HEARTBEAT_MAX_AGE_MS);
+    }
+
+    private long hbSampled;
+    private final byte[] smallBuf = new byte[32];
+
+    /** First line of a tiny file (state, heartbeat) without per-call buffers; null if missing. */
+    private String readSmall(String path) {
+        java.io.FileInputStream in = null;
+        try {
+            in = new java.io.FileInputStream(path);
+            int n = in.read(smallBuf, 0, smallBuf.length);
+            if (n <= 0) return null;
+            int e = 0;
+            while (e < n && smallBuf[e] != '\n' && smallBuf[e] != '\r') e++;
+            return new String(smallBuf, 0, e);
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (in != null) try { in.close(); } catch (Throwable ignored) {}
+        }
     }
 
     /** map_tick=log: only report when the cluster leaves the map, never touch it. */
