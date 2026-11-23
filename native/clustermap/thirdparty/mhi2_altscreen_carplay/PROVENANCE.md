@@ -42,3 +42,14 @@ All marked `mib-cluster-map` in `libaltscreen111_gen2.c`:
   default: the stock library gets a copy of `modesChanged` in which nobody
   owns turn-by-turn, so the cockpit is not switched away from the map when a
   route starts (#10). Written for mib-cluster-map; not car-tested.
+
+## mhi2-c75-carplay changes
+
+Vendored from mib-cluster-map v1.2.7 (commit 79528a0) unmodified in this repository's first
+`clustermap:` commit; every later change is marked `c75cp:` in `libaltscreen111_gen2.c`:
+modes from c75cp.conf (off/verify/passive/on); exported wrappers pass straight to stock when
+the hook is not enabled; stock delegates resolved before any early return; the stock
+whole-session teardown rule; a SHA-256 check of libairplay.so (K3341 MU1426 build
+`34503a9f…e949`); passive never advertises or takes the second display; guards (disable,
+safe modes, replug kill switch, bad-session counter); the owner check in the constructor;
+hide-nav removed; paths moved to /mnt/app/c75map; a persistent, rate-limited log copy.

@@ -44,7 +44,7 @@ CarPlay's own map in the cluster's map window (the colour DIS between the dials)
 native CarPlay cluster support show it. A separate install, `c75map`, on top of c75cp:
 
 - `libc75map.so`, preloaded into `dio_manager` (the CarPlay program), advertises a second display to
-  the iPhone and receives its video. It is [harman-f's altscreen111 hook](https://github.com/harman-f)
+  the iPhone and receives its video. It is [harman-f's altscreen111 hook](https://github.com/harman-f/mhi2_altscreen_carplay)
   as shipped in [mib-cluster-map](https://github.com/MacsInSpace/mib-cluster-map), with our safety
   changes: it does nothing unless your `libairplay.so` is a build it was verified on (SHA-256); with the
   map off, every call goes straight to stock CarPlay; the session-end rule matches stock CarPlay's (the
