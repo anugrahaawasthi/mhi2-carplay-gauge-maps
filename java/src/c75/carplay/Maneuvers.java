@@ -86,8 +86,10 @@ public final class Maneuvers {
             }
             /* car test 2026-11-22 (K3341 cluster + HUD): FORK_2 draws only with direction 64/192
              * (a side, not an angle); CHANGE_LANE (12) and FORK_3 (20) draw nothing at all */
-            case KEEP_LEFT: case KEEP_RIGHT: case CHANGE_HIGHWAY_LEFT: case CHANGE_HIGHWAY_RIGHT: return FORK_2;
-            case CHANGE_HIGHWAY: return m.exitAngle != RouteGuidance.UNKNOWN && m.exitAngle != 0 ? FORK_2 : FOLLOW_STREET;
+            case KEEP_LEFT: case KEEP_RIGHT: return FORK_2;
+            /* factory capture 2026-11-22: lane changes are [12 64] / [12 192] (two values only) */
+            case CHANGE_HIGHWAY_LEFT: case CHANGE_HIGHWAY_RIGHT: return CHANGE_LANE;
+            case CHANGE_HIGHWAY: return m.exitAngle != RouteGuidance.UNKNOWN && m.exitAngle != 0 ? CHANGE_LANE : FOLLOW_STREET;
             case NO_TURN: case FOLLOW_ROAD: case ENTER_FERRY: case EXIT_FERRY: case CHANGE_FERRY: return FOLLOW_STREET;
             case LEFT: case RIGHT: case STRAIGHT: case ON_RAMP: case LEFT_AT_END: case RIGHT_AT_END:
             case SHARP_LEFT: case SHARP_RIGHT: case SLIGHT_LEFT: case SLIGHT_RIGHT:
@@ -95,6 +97,28 @@ public final class Maneuvers {
             default:
                 return NO_INFO;
         }
+    }
+
+    /** Which side a keep / lane-change / exit maneuver goes to. */
+    boolean sideIsLeft(RouteGuidance.Maneuver m) {
+        switch (m.type) {
+            case KEEP_LEFT: case CHANGE_HIGHWAY_LEFT: case HIGHWAY_OFF_LEFT: return true;
+            case KEEP_RIGHT: case CHANGE_HIGHWAY_RIGHT: case HIGHWAY_OFF_RIGHT: return false;
+            default:
+                if (m.exitAngle != RouteGuidance.UNKNOWN && m.exitAngle != 0) return m.exitAngle * angleSign < 0;
+                return m.drivingSide == 1;     /* exits leave on the driving side */
+        }
+    }
+
+    /** Factory bargraph start distances (capture on this car, 2026-11-22): the bar is linear,
+     *  full (254) at about 1730 m for highway maneuvers (exits, forks, lane changes), about
+     *  1300 m on faster roads and about 427 m in town. */
+    public static final long BAR_HIGHWAY_M = 1730, BAR_FAST_M = 1300, BAR_TOWN_M = 427;
+
+    public static boolean isHighwayManeuver(int type) {
+        return type == OFF_RAMP || type == ON_RAMP || type == KEEP_LEFT || type == KEEP_RIGHT
+            || type == HIGHWAY_OFF_LEFT || type == HIGHWAY_OFF_RIGHT
+            || type == CHANGE_HIGHWAY || type == CHANGE_HIGHWAY_LEFT || type == CHANGE_HIGHWAY_RIGHT;
     }
 
     /** Arrow array for the cluster, or null when CarPlay gave nothing drawable. */
@@ -106,15 +130,17 @@ public final class Maneuvers {
         int deg = m.exitAngle != RouteGuidance.UNKNOWN ? m.exitAngle : defaultDegrees(m.type);
         if (main == ARRIVED || main == FOLLOW_STREET) deg = 0;
         int direction = dir(deg);
-        if (main == UTURN) {    /* a side too (car test sweep): 64 = U-turn to the left, as
-                                 * driven in right-hand traffic; 192 = to the right; 0 draws nothing */
-            return new short[] {UTURN, (short) (m.drivingSide == 1 ? 192 : 64), NO_Z};
-        }
-        if (main == FORK_2) {   /* a side: 64 = keep left, 192 = keep right */
-            boolean left = m.type == KEEP_LEFT || m.type == CHANGE_HIGHWAY_LEFT
-                || (m.type == CHANGE_HIGHWAY && m.exitAngle * angleSign < 0);
-            return new short[] {FORK_2, (short) (left ? 64 : 192), NO_Z};
-        }
+        /* Shapes from the factory navigation's own arrays (capture on this car, 2026-11-22):
+         *   follow street [11 255]; lane change [12 side]; fork [19 side]; U-turn [25 side];
+         *   exits [15 192 -1] / [16 64 -1]; turns [13 dir -1 side streets...].
+         * "side" is 64 = left, 192 = right. Lane change, fork and U-turn carry no z-level slot
+         * (our first tries with one drew nothing for lane change). */
+        boolean leftSide = sideIsLeft(m);
+        if (main == FOLLOW_STREET) return new short[] {FOLLOW_STREET, 255};
+        if (main == UTURN) return new short[] {UTURN, (short) (m.drivingSide == 1 ? 192 : 64)};
+        if (main == FORK_2 || main == CHANGE_LANE) return new short[] {(short) main, (short) (leftSide ? 64 : 192)};
+        if (main == EXIT_RIGHT) return new short[] {EXIT_RIGHT, 192, NO_Z};
+        if (main == EXIT_LEFT) return new short[] {EXIT_LEFT, 64, NO_Z};
 
         /* side streets: every other junction arm except the one we take and the one we come from */
         int[] ja = m.junctionAngles == null ? new int[0] : m.junctionAngles;

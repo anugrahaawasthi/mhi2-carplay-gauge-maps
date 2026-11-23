@@ -41,6 +41,7 @@ public final class ClusterBridge {
     private final int bargraphMax;                    /* bargraph off when <= 0 */
     private final long bargraphStartM, bargraphCapM;
     private final boolean bargraphAdaptive;
+    private final String bargraphStyle;              /* factory | phone | fixed */
     private String lastCurrentStreet;
     private long lastTripPush;
     private boolean owning;
@@ -59,7 +60,8 @@ public final class ClusterBridge {
         bargraphMax = c.on("bargraph", true) ? Math.min(254, c.num("bargraph_max", 254)) : 0;
         bargraphStartM = Math.max(30, c.meters("bargraph_start", 805));       /* 0.5 mi */
         bargraphCapM = c.meters("bargraph_max_start", 3219);    /* 2 mi safety net; 0 = no limit */
-        bargraphAdaptive = c.on("bargraph_follow_phone", true);
+        bargraphStyle = c.str("bargraph_style", "factory");
+        bargraphAdaptive = !bargraphStyle.equals("fixed");
         compassFix = c.on("compass_fix", true);
         arrowView = c.on("arrow_view", true);
         frameUpdate = c.on("frame_update", false);
@@ -68,7 +70,7 @@ public final class ClusterBridge {
         Log.i("bridge ready: street=" + street + " compass_fix=" + compassFix + " arrow_view=" + arrowView
             + " frame_update=" + frameUpdate + " angle_sign=" + maneuvers.angleSign + " table=" + table.size()
             + " current_street=" + currentStreet + " dest_distance=" + destDistance + " trip_time=" + tripTime
-            + " bargraph=" + bargraphMax + "/" + bargraphStartM + "m");
+            + " bargraph=" + bargraphMax + "/" + bargraphStyle + "/" + bargraphStartM + "m");
     }
 
     static boolean factoryGuiding() {
@@ -122,7 +124,7 @@ public final class ClusterBridge {
             d.showDistance = dist >= 0;
             d.distance = dist < 0 ? 0 : (int) Math.min(dist, Integer.MAX_VALUE);
             boolean hasStreet = street && st != null && st.length() > 0;
-            int bar = (m.index == firstCurrent(rg)) ? bargraph(dist, rg.executeDist) : bargraph(dist, -1);
+            int bar = bargraph(dist, (m.index == firstCurrent(rg)) ? rg.executeDist : -1, m.type);
             /* showBargraph gates both the "turn into" street and the bargraph value */
             d.showBargraph = hasStreet || bar >= 0;
             d.bargraph = bar;
@@ -179,10 +181,19 @@ public final class ClusterBridge {
      *  said "execute" for this maneuver (as native CarPlay cluster integrations follow the
      *  phone's final approach), never further out than bargraph_max_start (2 mi, a safety net
      *  that normal Apple/Google Maps output stays under); without that, bargraph_start. */
-    int bargraph(long distM, long executeDist) {
-        long start = bargraphStartM;
-        if (bargraphAdaptive && executeDist > 0)
+    int bargraph(long distM, long executeDist, int maneuverType) {
+        long start;
+        if (bargraphStyle.equals("factory")) {
+            /* the factory's three road classes; the phone's execute point tells fast roads
+             * (>= 600 m: it warns early) from town */
+            if (Maneuvers.isHighwayManeuver(maneuverType)) start = Maneuvers.BAR_HIGHWAY_M;
+            else if (executeDist >= 600) start = Maneuvers.BAR_FAST_M;
+            else start = Maneuvers.BAR_TOWN_M;
+        } else if (bargraphStyle.equals("phone") && executeDist > 0) {
             start = bargraphCapM > 0 ? Math.min(executeDist, bargraphCapM) : executeDist;
+        } else {
+            start = bargraphStartM;
+        }
         return barValue(bargraphMax, start, distM);
     }
 

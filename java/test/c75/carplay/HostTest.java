@@ -149,18 +149,18 @@ public final class HostTest {
             "21 0 -128 -64 64", "roundabout, right-hand traffic");
         eq(Maneuvers.join(mv.encode(man(Maneuvers.ENTER_ROUNDABOUT, 90, new int[0], 1))), "22 192 -128",
             "roundabout, left-hand traffic");
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.U_TURN, U, new int[0], 0))), "25 64 -1", "u-turn left, right-hand traffic (car-tested)");
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.UTURN_WHEN_POSSIBLE, 180, new int[0], 1))), "25 192 -1", "u-turn right, left-hand traffic");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.U_TURN, U, new int[0], 0))), "25 64", "u-turn left, right-hand traffic (factory shape)");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.UTURN_WHEN_POSSIBLE, 180, new int[0], 1))), "25 192", "u-turn right, left-hand traffic");
         eq(Maneuvers.join(mv.encode(man(Maneuvers.ARRIVE_AT_DEST, 45, new int[0], 0))), "3 0 -1", "arrival");
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.HIGHWAY_OFF_RIGHT, U, new int[0], 0))), "15 224 -1", "exit right");
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.OFF_RAMP, -30, new int[0], 0))), "16 21 -1", "off ramp by angle");
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.KEEP_LEFT, U, new int[0], 0))), "19 64 -1", "keep left fork (car-tested)");
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.KEEP_RIGHT, 20, new int[] {-20, 20}, 0))), "19 192 -1", "keep right fork, no side streets");
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.CHANGE_HIGHWAY_LEFT, U, new int[0], 0))), "19 64 -1", "change highway left = fork");
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.CHANGE_HIGHWAY, 30, new int[0], 0))), "19 192 -1", "change highway by angle");
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.CHANGE_HIGHWAY, U, new int[0], 0))), "11 0 -1", "change highway, no side known");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.HIGHWAY_OFF_RIGHT, U, new int[0], 0))), "15 192 -1", "exit right (factory shape)");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.OFF_RAMP, -30, new int[0], 0))), "16 64 -1", "off ramp left by angle");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.KEEP_LEFT, U, new int[0], 0))), "19 64", "keep left fork (factory shape)");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.KEEP_RIGHT, 20, new int[] {-20, 20}, 0))), "19 192", "keep right fork");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.CHANGE_HIGHWAY_LEFT, U, new int[0], 0))), "12 64", "change highway left = lane change (factory shape)");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.CHANGE_HIGHWAY, 30, new int[0], 0))), "12 192", "change highway by angle");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.CHANGE_HIGHWAY, U, new int[0], 0))), "11 255", "change highway, no side known");
         eq(Maneuvers.join(mv.encode(man(Maneuvers.SHARP_RIGHT, U, new int[0], 0))), "13 160 -1", "sharp right");
-        eq(Maneuvers.join(mv.encode(man(Maneuvers.FOLLOW_ROAD, 30, new int[] {10}, 0))), "11 0 -1", "follow road");
+        eq(Maneuvers.join(mv.encode(man(Maneuvers.FOLLOW_ROAD, 30, new int[] {10}, 0))), "11 255", "follow road (factory shape)");
         check(mv.encode(man(Maneuvers.START_ROUTE, U, new int[0], 0)) == null, "start route draws nothing");
         check(mv.encode(man(99, U, new int[0], 0)) == null, "unknown type draws nothing");
         mv.angleSign = -1;
@@ -218,6 +218,9 @@ public final class HostTest {
         check(ClusterBridge.barValue(254, 400, 401) == -1, "no bar before the start");
         check(ClusterBridge.barValue(0, 400, 100) == -1, "bar off");
         check(Conf.parseMeters("2mi", -1) == 3219, "2 mi cap in metres");
+        check(Maneuvers.isHighwayManeuver(Maneuvers.OFF_RAMP) && !Maneuvers.isHighwayManeuver(Maneuvers.RIGHT), "road class by maneuver");
+        check(ClusterBridge.barValue(254, Maneuvers.BAR_HIGHWAY_M, 1722) == 253, "factory highway sample (1722 m -> 253)");
+        check(ClusterBridge.barValue(254, Maneuvers.BAR_TOWN_M, 416) == 247, "factory town sample (416 m -> 248)");
     }
 
     static void testTable() throws Exception {
