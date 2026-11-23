@@ -365,9 +365,30 @@ public final class ClusterBridge {
      *  every updateRgActive re-picks a view, which then becomes the arrow. So mark the map
      *  valid (the cluster does show a map: ours) and keep the view on it. Both are undone in
      *  letGoOfMap. */
+    private int mapFlips;
+
+    /** From the main loop (every 200 ms) while guiding: the HMI moves the cluster back to its
+     *  arrow between route updates (car test 0.1.11: the arrow won for longer as a parked
+     *  iPhone sent fewer updates), so the map is held independently of them. */
+    public synchronized void tick() {
+        if (!owning) return;
+        try {
+            if (mapStreaming()) holdMapView();
+        } catch (Throwable t) {
+            Log.e("tick", t);
+        }
+    }
+
     private void holdMapView() {
         ClusterViewMode vm = cs.getClusterViewMode();
         if (vm == null) return;
+        boolean moved = (mapValid && !vm.isMostValid()) || (mapView >= 0 && vm.getCurrentViewMode() != mapView);
+        if (moved && savedMapView >= 0) {        /* we held it before: the HMI moved it since */
+            mapFlips++;
+            Log.i("cluster moved away (#" + mapFlips + "): view=" + vm.getCurrentViewMode() + " mapValid="
+                + vm.isMostValid() + " rgiValid=" + vm.isRgiValid() + " rg=" + vm.isRgActive()
+                + " fallback=" + vm.isFallbackVisible() + "; putting the map back");
+        }
         if (mapValid && !vm.isMostValid()) {
             if (savedMostValid < 0) savedMostValid = 0;
             cs.mostAvailable(true);
@@ -375,6 +396,8 @@ public final class ClusterBridge {
         if (mapView >= 0 && vm.getCurrentViewMode() != mapView) {
             if (savedMapView < 0) savedMapView = vm.getCurrentViewMode();
             cs.getClusterInputListener().setFavoredViewMode(mapView, false);
+        } else if (savedMapView < 0) {
+            savedMapView = vm.getCurrentViewMode();  /* already on the map: remember that we hold it */
         }
         logViewState(vm);
     }
