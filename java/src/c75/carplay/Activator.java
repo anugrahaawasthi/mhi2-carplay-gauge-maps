@@ -35,7 +35,8 @@ public final class Activator implements BundleActivator, StreamTail.Sink {
     public void start(BundleContext ctx) {
         conf = Conf.load(Conf.PATH);
         Log.debug = conf.on("debug", false);
-        Log.i("c75cp " + VERSION + " starting");
+        Log.i("c75cp " + VERSION + " starting: debug=" + Log.debug + " capture=" + conf.on("capture", false)
+            + " cluster=" + conf.on("cluster", true));
         thread = new Thread(new Runnable() {
             public void run() { loop(); }
         }, "c75cp");
@@ -78,7 +79,7 @@ public final class Activator implements BundleActivator, StreamTail.Sink {
                         enabled = conf.on("cluster", true);
                         if (bridge != null) { bridge.release("options changed"); bridge = null; }
                         dirty = true;     /* redraw the current guidance with the new options */
-                        Log.i("options reloaded");
+                        Log.i("options reloaded: debug=" + Log.debug + " capture=" + (capture != null));
                     }
                 }
                 if (bridge == null && enabled) {
