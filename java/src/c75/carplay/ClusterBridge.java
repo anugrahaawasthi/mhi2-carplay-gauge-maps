@@ -50,6 +50,12 @@ public final class ClusterBridge {
     /* bisect switches (car test 0.1.13: the cluster shows its arrow over the CarPlay map after a
      * re-send on a route update); each only matters while the map shows, after the first send */
     private final boolean mapAssert, mapHud, mapDistance, mapTrip, mapRgi;
+    /* car test 0.1.14: rgActive(true) and hudInfo(true) in the same burst make the cluster show its
+     * route-start arrow over the CarPlay map; each alone does not. At guidance start with the map
+     * up, the one HUD-info call therefore goes later, on its own. */
+    private final String mapHudFirst;          /* delay | now | never */
+    private final long mapHudDelayMs;
+    private long hudDueAt;                     /* deferred HUD info, 0 = none */
     private GfxGate gate;
     private final int bargraphMax;                    /* bargraph off when <= 0 */
     private final long bargraphStartM, bargraphCapM;
@@ -85,7 +91,9 @@ public final class ClusterBridge {
         mapGfxGate = c.on("map_gfx_gate", true);
         mapTick = c.str("map_tick", "log");
         mapAssert = c.on("map_assert", true);
-        mapHud = c.on("map_hud", true);
+        mapHud = c.on("map_hud", false);
+        mapHudFirst = c.str("map_hud_first", "delay");
+        mapHudDelayMs = Math.max(1, c.num("map_hud_delay_s", 5)) * 1000L;
         mapDistance = c.on("map_distance", true);
         mapTrip = c.on("map_trip", true);
         mapRgi = c.on("map_rgi", true);
@@ -96,7 +104,8 @@ public final class ClusterBridge {
             + " bargraph=" + bargraphMax + "/" + bargraphStyle + "/" + bargraphStartM + "m"
             + " map_view=" + mapView + " map_valid=" + mapValid + " map_compass_fix=" + mapCompassFix
             + " map_gfx_gate=" + mapGfxGate + " map_tick=" + mapTick + " map_assert=" + mapAssert
-            + " map_hud=" + mapHud + " map_distance=" + mapDistance + " map_trip=" + mapTrip + " map_rgi=" + mapRgi);
+            + " map_hud=" + mapHud + " map_hud_first=" + mapHudFirst + "/" + mapHudDelayMs + "ms"
+            + " map_distance=" + mapDistance + " map_trip=" + mapTrip + " map_rgi=" + mapRgi);
     }
 
     static boolean factoryGuiding() {
@@ -144,7 +153,13 @@ public final class ClusterBridge {
             if (compassFix && (!map || mapCompassFix)) holdCompassFlagOff();
             if (changed || now - lastAssert > 10000) {
                 if (!map || mapAssert || acquired) { cs.updateRgActive(true); trace(map, "rgActive(true)"); }
-                if (!map || mapHud || acquired) { cs.updateCombiServiceHUDInfo(true); trace(map, "hudInfo(true)"); }
+                if (!map || mapHud) {
+                    cs.updateCombiServiceHUDInfo(true);
+                    trace(map, "hudInfo(true)");
+                } else if (acquired) {
+                    if (mapHudFirst.equals("now")) { cs.updateCombiServiceHUDInfo(true); trace(map, "hudInfo(true)"); }
+                    else if (mapHudFirst.equals("delay")) hudDueAt = now + mapHudDelayMs;
+                }
                 lastAssert = now;
             }
             if (map) holdMapView(); else letGoOfMap();
@@ -195,6 +210,7 @@ public final class ClusterBridge {
     public synchronized void release(String why, boolean routeEnded) {
         if (!owning) return;
         owning = false;
+        hudDueAt = 0;
         try {
             letGoOfMap();                 /* every path, also when factory navigation took over */
             cs.updateRGIString(null);
@@ -402,6 +418,15 @@ public final class ClusterBridge {
      *  iPhone sent fewer updates), so the map is held independently of them. */
     public synchronized void tick() {
         try {
+            if (hudDueAt > 0) {
+                long now = System.currentTimeMillis();
+                if (!owning) hudDueAt = 0;
+                else if (now >= hudDueAt || hudDueAt - now > mapHudDelayMs) {   /* also on a clock jump */
+                    hudDueAt = 0;
+                    cs.updateCombiServiceHUDInfo(true);
+                    trace(true, "hudInfo(true) (deferred, on its own)");
+                }
+            }
             boolean live = owning && mapLive();
             boolean want = live && mapGfxGate && !factoryGuiding();
             if (want) {
