@@ -95,7 +95,7 @@ echo "$VERSION" > "$PKG/VERSION"
 echo "== package: cluster map"
 mkdir -p "$MAP"
 cp "$OUT/libc75map.so" "$OUT/libdmdtflush.so" "$OUT/player/ClusterMap/stream-player" \
-   install/clustermap.sh install/player.conf install/c75map.sh "$MAP/"
+   install/clustermap.sh install/player.conf install/c75map.sh install/mib-rescue.sh "$MAP/"
 cp docs/STREAM-PLAYER.txt "$MAP/"
 (cd "$MAP" && M="libc75map.so libdmdtflush.so clustermap.sh stream-player player.conf c75map.sh" &&
   shasum -a 1 $M > MANIFEST.sha1 && shasum -a 256 $M > MANIFEST.sha256)

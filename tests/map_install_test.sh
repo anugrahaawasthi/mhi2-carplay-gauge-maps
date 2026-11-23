@@ -142,6 +142,42 @@ ok test ! -d "$D"
 ok test -f "$R/mnt/ota/c75cp/map-last-backup/MANIFEST"
 run uninstall; ok has 'not installed' "$T/out"
 
+# --- rollback paths: each backup copy alone, neither, folder gone, half removed ---
+OB=$R/mnt/ota/c75cp/map-backup
+pristine() {
+  ok same "$JSON" "$T/orig/smartphone_integrator.json"
+  for n in mlan0 ecm0 ppp0; do ok same "$ETC/pf.$n.conf" "$T/orig/pf.$n.conf"; done
+  ok test ! -d "$D"; ok test ! -d "$OB"
+}
+mkunit; run install; ok has INSTALL=PASS "$T/out"
+ok test -f "$OB/MANIFEST"; ok test "$(wc -l < "$OB/MANIFEST" | tr -d ' ')" = 3
+ok same "$OB/smartphone_integrator.json" "$T/orig/smartphone_integrator.json"
+rm -rf "$D/backup"
+run uninstall; ok has UNINSTALL=PASS "$T/out"; ok has "backup list: $OB" "$T/out"; ok has 'byte-exact' "$T/out"; pristine
+
+mkunit; run install; rm -rf "$OB"
+run uninstall; ok has UNINSTALL=PASS "$T/out"; ok has "backup list: $D/backup" "$T/out"; pristine
+
+mkunit; run install; rm -rf "$D/backup" "$OB"
+run uninstall; ok has UNINSTALL=PASS "$T/out"; ok has 'no backup list' "$T/out"; pristine
+
+mkunit; run install; rm -rf "$D"          # the whole folder deleted by hand: CarPlay's line must still go
+run uninstall; ok has UNINSTALL=PASS "$T/out"; pristine
+
+mkunit; run install; cp "$T/orig/smartphone_integrator.json" "$JSON"   # JSON already put back, firewall not
+run uninstall; ok has UNINSTALL=PASS "$T/out"; ok has 'has no c75map line' "$T/out"; pristine
+
+# a JSON broken elsewhere, with a damaged /mnt/app backup copy: the /mnt/ota copy goes back
+for keep in ours none; do
+  mkunit; run install
+  echo damaged > "$D/backup/smartphone_integrator.json"
+  if [ $keep = ours ]; then sed 's/"version":1,/"version":1,,/' "$JSON" > "$JSON.x"
+  else grep -v 'LD_PRELOAD=/mnt/app/c75map' "$JSON" | sed 's/"version":1,/"version":1,,/' > "$JSON.x"; fi
+  mv "$JSON.x" "$JSON"
+  run uninstall; ok has 'restored from' "$T/out"; ok has "$OB" "$T/out"; ok has UNINSTALL=PASS "$T/out"
+  ok same "$JSON" "$T/orig/smartphone_integrator.json"
+done
+
 # --- coexistence: c75ssh adds its block after the install; uninstall keeps it ---
 mkunit
 run install; ok has INSTALL=PASS "$T/out"
@@ -187,5 +223,6 @@ run install; ok has 'does not match MANIFEST.sha1' "$T/out"; ok test ! -d "$D"
 # --- scripts parse ---
 ok $SH -n "$PKG/c75map.sh"
 ok $SH -n "$PKG/clustermap.sh"
+ok $SH -n "$PKG/mib-rescue.sh"
 
 if [ $fails = 0 ]; then echo "map installer tests: all passed"; else echo "map installer tests: $fails FAILED"; exit 1; fi

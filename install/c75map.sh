@@ -21,6 +21,7 @@ OTA=${C75_ROOT:-}/mnt/ota
 D=$APP/c75map
 BK=$D/backup
 S=$OTA/c75cp
+OB=$S/map-backup        # second backup copy, on the separate persistent /mnt/ota partition
 JSON=$SYS/etc/eso/production/smartphone_integrator.json
 JSONLINT=${C75_JSONLINT:-$APP/eso/bin/jsonlint}
 LINT_LD=/proc/boot:/lib:/lib/dll:/usr/lib:/mnt/app/root/lib-target:/mnt/app/usr/lib:/mnt/app/armle/lib:/mnt/app/armle/lib/dll:/mnt/app/armle/usr/lib:/eso/lib:/mnt/app/eso/lib
@@ -35,6 +36,7 @@ PF_RULE="pass in quick on carplay0 proto tcp from any to any port 6031 allow-opt
 # Deletion safety: fixed literal folders; every delete uses ${VAR:?}.
 case "$D" in */mnt/app/c75map) ;; *) echo "ERROR: unexpected install folder '$D'"; exit 1;; esac
 case "$BK" in */mnt/app/c75map/backup) ;; *) echo "ERROR: unexpected backup folder '$BK'"; exit 1;; esac
+case "$OB" in */mnt/ota/c75cp/map-backup) ;; *) echo "ERROR: unexpected backup folder '$OB'"; exit 1;; esac
 
 # libairplay.so builds the hook is verified against (it re-checks SHA-256 itself at every start)
 KNOWN_AIRPLAY=${C75_KNOWN_AIRPLAY:-"
@@ -169,18 +171,39 @@ verify_payload() {
   say "PASS payload matches MANIFEST.sha1"
 }
 
-backup_one() {   # $1 file, $2 name in backup
-  cp -p "$1" "$BK/$2" || return 1
-  a=$(sha1 "$1"); b=$(sha1 "$BK/$2")
-  [ -n "$a" ] && [ "$a" = "$b" ] || return 1
-  echo "$a $2 $1" >> "$BK/MANIFEST"
+backup_one() {   # $1 file, $2 name: two copies (/mnt/app and /mnt/ota), each sha1-checked
+  a=$(sha1 "$1"); [ -n "$a" ] || return 1
+  for dir in "$BK" "$OB"; do
+    cp -p "$1" "$dir/$2" || return 1
+    [ "$(sha1 "$dir/$2")" = "$a" ] || return 1
+    echo "$a $2 $1" >> "$dir/MANIFEST"
+  done
+}
+
+restore_named() {   # $1 name in backup, $2 destination, $3 sha1: from whichever copy is intact
+  for dir in "$BK" "$OB"; do
+    if [ -n "$3" ] && [ "$(sha1 "$dir/$1")" = "$3" ]; then
+      cp -p "$dir/$1" "$2.c75tmp" && mv "$2.c75tmp" "$2" && [ "$(sha1 "$2")" = "$3" ] &&
+        { say "PASS $2 restored from $dir"; return 0; }
+    fi
+  done
+  say "ERROR no intact backup of $1"
+  return 1
 }
 
 restore_backups() {
   for line in $(sed 's/ /|/g' "$BK/MANIFEST" 2>/dev/null); do
-    name=$(echo "$line" | cut -d'|' -f2); dest=$(echo "$line" | cut -d'|' -f3)
-    cp -p "$BK/$name" "$dest.c75tmp" && mv "$dest.c75tmp" "$dest"
+    want=$(echo "$line" | cut -d'|' -f1); name=$(echo "$line" | cut -d'|' -f2); dest=$(echo "$line" | cut -d'|' -f3)
+    [ "$(sha1 "$dest")" = "$want" ] || restore_named "$name" "$dest" "$want"
   done
+}
+
+# Proves the uninstall before anything is replaced: taking our line out of the edited copy
+# must give back the original byte for byte (and nothing else may match our line).
+reverts() {   # $1 edited copy, $2 pattern of our line, $3 sha1 of the original
+  grep -v -- "$2" "$1" > "$1.rev" || { rm -f -- "${1:?}.rev"; return 1; }
+  r=$(sha1 "$1.rev"); rm -f -- "${1:?}.rev"
+  [ -n "$r" ] && [ "$r" = "$3" ]
 }
 
 install() {
@@ -196,11 +219,11 @@ install() {
 
   rw "$APP" || fail "cannot remount $APP writable"
   rw "$SYS" || { ro "$APP"; fail "cannot remount $SYS writable"; }
-  mkdir -p "$BK" || { ro "$SYS"; ro "$APP"; fail "mkdir $BK"; }
-  : > "$BK/MANIFEST"
+  mkdir -p "$BK" "$OB" || { ro "$SYS"; ro "$APP"; fail "mkdir $BK $OB"; }
+  : > "$BK/MANIFEST"; : > "$OB/MANIFEST"
   backup_one "$JSON" smartphone_integrator.json || { undo; fail "backup smartphone_integrator.json"; }
   for pf in $files; do backup_one "$pf" "$(basename $pf)" || { undo; fail "backup $pf"; }; done
-  say "PASS originals backed up to $BK (sha1 checked)"
+  say "PASS originals backed up to $BK and $OB (sha1 checked)"
 
   for f in $PAYLOAD; do cp "$HERE/$f" "$D/$f" || { undo; fail "copy $f"; }; done
   chmod 755 "$D/stream-player" "$D/clustermap.sh" "$D/c75map.sh"
@@ -218,6 +241,8 @@ install() {
   } > "$JSON.c75tmp" || { undo; fail "edit smartphone_integrator.json"; }
   lint "$JSON.c75tmp" || { rm -f -- "${JSON:?}.c75tmp"; undo; fail "the edited smartphone_integrator.json fails jsonlint"; }
   [ "$(count "LD_PRELOAD=$PRELOAD" "$JSON.c75tmp")" = 1 ] || { rm -f -- "${JSON:?}.c75tmp"; undo; fail "json edit check"; }
+  reverts "$JSON.c75tmp" "\"LD_PRELOAD=$PRELOAD\"" "$(sha1 "$JSON")" ||
+    { rm -f -- "${JSON:?}.c75tmp"; undo; fail "smartphone_integrator.json would not uninstall byte-exact; not changed"; }
   mv "$JSON.c75tmp" "$JSON" || { undo; fail "replace smartphone_integrator.json"; }
   say "PASS CarPlay (dio_manager) preloads $PRELOAD, window ${W}x${H}"
 
@@ -227,6 +252,8 @@ install() {
     [ -n "$n" ] && [ "$n" -gt 1 ] || { undo; fail "unexpected layout of $pf"; }
     { sed -n "1,$(expr $n - 1)p" "$pf"; echo "$PF_RULE"; sed -n "${n},\$p" "$pf"; } > "$pf.c75tmp" ||
       { undo; fail "edit $pf"; }
+    [ "$(count "$PF_MARK" "$pf.c75tmp")" = 1 ] && reverts "$pf.c75tmp" "$PF_MARK" "$(sha1 "$pf")" ||
+      { rm -f -- "${pf:?}.c75tmp"; undo; fail "$(basename $pf) would not uninstall byte-exact; not changed"; }
     if [ -z "$C75_ROOT" ]; then
       a=$(/mnt/app/armle/sbin/pfctl -n -f "$pf" 2>&1); ra=$?
       b=$(/mnt/app/armle/sbin/pfctl -n -f "$pf.c75tmp" 2>&1); rb=$?
@@ -251,47 +278,61 @@ undo() {
   for pf in $SYS/etc/pf*.conf; do rm -f -- "${pf:?}.c75tmp"; done
   for f in $PAYLOAD VERSION; do rm -f -- "${D:?}/${f:?}"; done
   ro "$SYS"; ro "$APP"
-  say "AUTO_ROLLBACK=PASS (originals restored; the backup stays in $BK)"
+  say "AUTO_ROLLBACK=PASS (originals restored; the backups stay in $BK and $OB)"
 }
 
 # ---- uninstall ---------------------------------------------------------------------------
-# Takes out only our line from each edited file. When nothing else changed the file since
-# the install, the result must equal the backup byte for byte; when something did (c75ssh
-# adds its own firewall lines), only our line goes and the rest is kept.
-unedit() {   # $1 file, $2 fixed string of our line, $3 backup sha1
+# Takes out only our line from each edited file, CarPlay's JSON first (once that line is out,
+# CarPlay loads nothing from /mnt/app/c75map). When nothing else changed a file since the
+# install, the result equals the backup byte for byte; when something did (c75ssh adds its
+# own firewall lines), only our line goes. Works with either backup copy, or with none.
+unedit() {   # $1 file, $2 pattern of our line, $3 sha1 of the original (may be empty)
   grep -v -- "$2" "$1" > "$1.c75tmp" || { rm -f -- "${1:?}.c75tmp"; return 1; }
-  if [ "$(sha1 "$1.c75tmp")" = "$3" ]; then
+  if [ -n "$3" ] && [ "$(sha1 "$1.c75tmp")" = "$3" ]; then
     mv "$1.c75tmp" "$1" && say "PASS $1 restored (byte-exact)"
-  else
+  elif [ -n "$3" ]; then
     mv "$1.c75tmp" "$1" && say "PASS our line removed from $1 (it has other changes since the install, kept)"
+  else
+    mv "$1.c75tmp" "$1" && say "PASS our line removed from $1 (no backup to compare with)"
   fi
+  [ "$(count "$2" "$1")" = 0 ]
 }
 
 uninstall() {
+  mkdir -p "$S" 2>/dev/null
   LOG=$S/map-uninstall.log
-  [ -f "$BK/MANIFEST" ] || fail "not installed"
+  say "c75map uninstall $(date 2>/dev/null)"
+  M=""
+  [ -f "$BK/MANIFEST" ] && M=$BK
+  [ -z "$M" ] && [ -f "$OB/MANIFEST" ] && M=$OB
+  jl=$(count "LD_PRELOAD=$PRELOAD" "$JSON")
+  pl=0; for pf in $SYS/etc/pf*.conf; do [ "$(count "$PF_MARK" "$pf")" = 0 ] || pl=1; done
+  [ -n "$M" ] || [ -d "$D" ] || [ "$jl" != 0 ] || [ $pl != 0 ] || fail "not installed"
+  [ -n "$M" ] && say "INFO backup list: $M/MANIFEST" || say "WARN no backup list: removing our lines only"
   rw "$APP" || fail "cannot remount $APP writable"
   rw "$SYS" || { ro "$APP"; fail "cannot remount $SYS writable"; }
   bad=0
-  for line in $(sed 's/ /|/g' "$BK/MANIFEST"); do
-    want=$(echo "$line" | cut -d'|' -f1); name=$(echo "$line" | cut -d'|' -f2); dest=$(echo "$line" | cut -d'|' -f3)
-    case "$name" in
-      smartphone_integrator.json)
-        if [ "$(count "LD_PRELOAD=$PRELOAD" "$dest")" = 0 ]; then say "INFO $dest has no c75map line"; continue; fi
-        unedit "$dest" "\"LD_PRELOAD=$PRELOAD\"" "$want" || { say "ERROR edit $dest"; bad=1; continue; }
-        lint "$dest" || {
-          say "ERROR $dest fails jsonlint after removing our line; putting the backup back"
-          if [ "$(sha1 "$BK/$name")" = "$want" ]; then cp -p "$BK/$name" "$dest.c75tmp" && mv "$dest.c75tmp" "$dest"; fi
-          bad=1; }
-        ;;
-      pf*.conf)
-        unedit "$dest" "$PF_MARK" "$want" || { say "ERROR edit $dest"; bad=1; }
-        ;;
-    esac
+  want=""; [ -n "$M" ] && want=$(grep ' smartphone_integrator.json ' "$M/MANIFEST" | cut -d' ' -f1)
+  if [ "$jl" != 0 ]; then
+    unedit "$JSON" "\"LD_PRELOAD=$PRELOAD\"" "$want" || { say "ERROR edit $JSON"; bad=1; }
+  else
+    say "INFO $JSON has no c75map line"
+  fi
+  # a JSON that fails jsonlint stops CarPlay and Android Auto: put the checked original back
+  if ! lint "$JSON"; then
+    say "ERROR $JSON fails jsonlint; putting the original from the backup back"
+    restore_named smartphone_integrator.json "$JSON" "$want" || bad=1
+  fi
+  lint "$JSON" || { say "ERROR $JSON still does not pass jsonlint"; bad=1; }
+  for pf in $SYS/etc/pf*.conf; do
+    [ "$(count "$PF_MARK" "$pf")" = 0 ] && continue
+    w=""; [ -n "$M" ] && w=$(grep " $(basename $pf) " "$M/MANIFEST" | cut -d' ' -f1)
+    unedit "$pf" "$PF_MARK" "$w" || { say "ERROR edit $pf"; bad=1; }
   done
-  [ $bad = 0 ] || { ro "$SYS"; ro "$APP"; fail "uninstall incomplete; $D kept"; }
-  mkdir -p "$S/map-last-backup" && cp -p "$BK"/* "$S/map-last-backup/" 2>/dev/null
+  [ $bad = 0 ] || { ro "$SYS"; ro "$APP"; fail "uninstall incomplete; $D and the backups kept"; }
+  if [ -n "$M" ]; then mkdir -p "$S/map-last-backup" && cp -p "$M"/* "$S/map-last-backup/" 2>/dev/null; fi
   rm -rf -- "${D:?}"
+  rm -rf -- "${OB:?}"
   ro "$SYS"; ro "$APP"
   say "UNINSTALL=PASS (a copy of the backup stays in $S/map-last-backup)"
   say "DONE - restart the MMI"
