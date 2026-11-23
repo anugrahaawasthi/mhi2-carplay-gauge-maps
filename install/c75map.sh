@@ -45,7 +45,8 @@ say() { echo "$*"; if [ -n "$LOG" ]; then echo "$*" >> "$LOG"; fi; return 0; }
 fail() { say "ERROR: $*"; exit 1; }
 sha1() {
   if [ -n "$C75_SHA1" ]; then $C75_SHA1 "$1" 2>/dev/null | sed 's/ .*//'; return; fi
-  case "$1" in /net/*) p=$1;; *) p=/net/mmx$1;; esac
+  # RCC resolves /tmp as its own; on the MMX it is a link to /dev/shmem
+  case "$1" in /net/*) p=$1;; /tmp/*) p=/net/mmx/dev/shmem/${1#/tmp/};; *) p=/net/mmx$1;; esac
   on -f rcc /usr/bin/sha1sum "$p" 2>/dev/null | sed 's/ .*//'
 }
 count() { c=$(grep -c -- "$1" "$2" 2>/dev/null); echo "${c:-0}"; }
@@ -67,6 +68,12 @@ envs_line() {
     case "$l" in *'"envs"'*'['*) echo $n; return 0;; *'}'*) return 1;; esac
   done
   return 1
+}
+
+# CarPlay's entry: from its "carplay":{ line to the closing brace at the same indentation
+carplay_entry() {
+  ind=$(sed -n "${1}p" "$JSON" | sed 's/^\( *\).*/\1/')
+  sed -n "${1},\$p" "$JSON" | sed -n "1,/^${ind}}/p"
 }
 
 pf_files() {
@@ -96,7 +103,8 @@ check() {
       e=$(envs_line "$n") || bad "no \"envs\" list in the carplay entry"
       [ -n "$e" ] && { sed -n "$(expr $e + 1)p" "$JSON" | grep -q '^ *"' || bad "the carplay envs list is empty (unexpected layout)"; }
     fi
-    grep -q 'LD_PRELOAD' "$JSON" && bad "smartphone_integrator.json already preloads a library (another mod?)"
+    # stock firmware preloads its own library into other entries (mirrorlink); only CarPlay's matters
+    [ -n "$n" ] && carplay_entry "$n" | grep -q 'LD_PRELOAD' && bad "CarPlay's entry already preloads a library (another mod?)"
   else
     bad "no $JSON"
   fi
@@ -128,20 +136,23 @@ check() {
 # The cockpit's map window, from the display manager (read-only). dmdt needs the flush shim
 # to print through a pipe; give it 3 s.
 dmdt_window() {
-  [ -n "$C75_ROOT" ] && { say "INFO (test unit: dmdt skipped)"; return 0; }
-  [ -f "$HERE/libdmdtflush.so" ] || return 0
-  t=/tmp/c75map-dmdt.$$
-  ( cd /eso && LD_PRELOAD=$HERE/libdmdtflush.so LD_LIBRARY_PATH=/eso/lib:/lib:/usr/lib \
-      IPL_CONFIG_DIR=/etc/eso/production exec ./bin/apps/dmdt gd > $t 2>/dev/null ) &
-  p=$!
-  sleep 3; kill $p 2>/dev/null; wait $p 2>/dev/null
-  w=$(grep '^ *33 ' $t 2>/dev/null | sed -n 1p)
+  t=${C75_ROOT:-}/tmp/c75map-dmdt.$$
+  if [ -n "$C75_DMDT_OUT" ]; then cp "$C75_DMDT_OUT" $t      # tests: a recorded "dmdt gd"
+  elif [ -n "$C75_ROOT" ]; then say "INFO (test unit: dmdt skipped)"; return 0
+  else
+    [ -f "$HERE/libdmdtflush.so" ] || return 0
+    ( cd /eso && LD_PRELOAD=$HERE/libdmdtflush.so LD_LIBRARY_PATH=/eso/lib:/lib:/usr/lib \
+        IPL_CONFIG_DIR=/etc/eso/production exec ./bin/apps/dmdt gd > $t 2>/dev/null ) &
+    p=$!
+    sleep 3; kill $p 2>/dev/null; wait $p 2>/dev/null
+  fi
+  w=$(grep '^[ 	]*33[ 	]' $t 2>/dev/null | sed -n 1p | sed 's/[ 	][ 	]*/ /g')
   rm -f -- "${t:?}"
   want=$(size "$HERE/player.conf")
   if [ -z "$w" ]; then say "INFO dmdt: window 33 not listed (open the map in the cluster once, then check again)"
   else
     say "INFO dmdt: $w"
-    got=$(echo "$w" | sed 's/.* \([0-9][0-9]*\) *x *\([0-9][0-9]*\).*/\1x\2/')
+    got=$(echo "$w" | sed 's/.* \([0-9][0-9]*\) *x *\([0-9][0-9]*\) .*/\1x\2/')
     [ "$got" = "$want" ] && say "PASS map window $got matches player.conf" ||
       say "WARN map window is $got, player.conf says $want (set GAL_PLAYER_WINDOW in player.conf and rebuild)"
   fi

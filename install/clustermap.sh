@@ -120,9 +120,9 @@ while kill -0 "$OWNER" 2>/dev/null; do
         [ $FAILS -ge 5 ] && { log "player failed $FAILS times; giving up until CarPlay restarts"; break; }
         sleep 2
       fi
-      # keep the RAM log bounded: one old copy at 1 MB
+      # keep the RAM log bounded (/tmp is /dev/shmem here: no rename, so start it again at 1 MB)
       s=$(wc -c < "$PLAYER_LOG" 2>/dev/null | sed 's/ //g')
-      [ -n "$s" ] && [ "$s" -gt 1048576 ] && mv "$PLAYER_LOG" "$PLAYER_LOG.1"
+      [ -n "$s" ] && [ "$s" -gt 1048576 ] && : > "$PLAYER_LOG"
       log "CarPlay cluster stream is up; starting player"
       echo "==== stream-player for CarPlay ====" >> "$PLAYER_LOG"
       "$PLAYER" --no-ack --size=$SIZE "$SOURCE" >> "$PLAYER_LOG" 2>&1 &

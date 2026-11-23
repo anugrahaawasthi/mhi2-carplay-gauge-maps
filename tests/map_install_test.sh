@@ -45,6 +45,16 @@ mkunit() {
             ],
             "restartDelay":2000
         },
+        "mirrorlink":{
+            "exec":"ml",
+            "path":"/mnt/app/eso/bin/apps",
+            "params":"",
+            "envs":[
+                "LD_PRELOAD=/eso/lib/stock_hack.so",
+                "LD_LIBRARY_PATH=/a"
+            ],
+            "restartDelay":2000
+        },
         "carplay":{
             "exec":"dio_manager",
             "path":"/mnt/app/eso/bin/apps",
@@ -85,9 +95,17 @@ run() {
 R=$T/root; D=$R/mnt/app/c75map; JSON=$R/mnt/system/etc/eso/production/smartphone_integrator.json
 ETC=$R/mnt/system/etc
 
+# a recorded "dmdt gd" (tab-separated, as the unit prints it)
+printf 'displaymanager knows 2 displayables:\n\tID:\ttype:\t\tsize:\n\t16  \twindow    \t800  x 480 \t2   \t\tDISPLAYABLE_HMI\n\t33  \twindow    \t800  x 298 \t2   \t\tDISPLAYABLE_KOMBI_MAP_VIEW\n' > "$T/gd.txt"
+printf '\t33  \twindow    \t1024  x 376 \t2   \t\tDISPLAYABLE_KOMBI_MAP_VIEW\n' > "$T/gd-other.txt"
+
 # --- check / install / status / uninstall ---
 mkunit
 run check; ok has CHECK=PASS "$T/out"
+mkdir -p "$T/root/tmp"
+C75_DMDT_OUT=$T/gd.txt run check; ok has 'PASS map window 800x298 matches player.conf' "$T/out"
+C75_DMDT_OUT=$T/gd-other.txt run check; ok has 'WARN map window is 1024x376' "$T/out"
+printf 'nothing\n' > "$T/gd-none.txt"; C75_DMDT_OUT=$T/gd-none.txt run check; ok has 'window 33 not listed' "$T/out"
 grep -q CHECK=PASS "$T/out" || cat "$T/out"
 run install; ok has INSTALL=PASS "$T/out"
 grep -q INSTALL=PASS "$T/out" || cat "$T/out"
@@ -100,6 +118,7 @@ cp = d["children"]["carplay"]["envs"]
 assert cp[:3] == ["LD_PRELOAD=/mnt/app/c75map/libc75map.so", "ALTSCREEN111_WIDTH=800", "ALTSCREEN111_HEIGHT=298"], cp
 assert cp[3:] == ["LD_LIBRARY_PATH=/a:/b:/c", "IPL_CONFIG_DIR_DIO_MANAGER=/etc/eso/production"], cp
 assert d["children"]["androidauto"]["envs"] == ["LD_LIBRARY_PATH=/a:/b"]
+assert d["children"]["mirrorlink"]["envs"] == ["LD_PRELOAD=/eso/lib/stock_hack.so", "LD_LIBRARY_PATH=/a"]
 EOF
 for n in mlan0 ecm0; do
   ok test "$(lines 'port 6031' "$ETC/pf.$n.conf")" = 1
@@ -134,7 +153,7 @@ ok same "$JSON" "$T/orig/smartphone_integrator.json"
 
 # --- the edited JSON fails jsonlint: automatic rollback, nothing changed ---
 mkunit
-FAKE_LINT_REJECT=LD_PRELOAD run install; ok has AUTO_ROLLBACK=PASS "$T/out"
+FAKE_LINT_REJECT=libc75map run install; ok has AUTO_ROLLBACK=PASS "$T/out"
 ok has 'fails jsonlint' "$T/out"
 ok same "$JSON" "$T/orig/smartphone_integrator.json"
 for n in mlan0 ecm0 ppp0; do ok same "$ETC/pf.$n.conf" "$T/orig/pf.$n.conf"; done
@@ -147,8 +166,8 @@ refuse() {   # $1 reason pattern; unit already prepared
   ok same "$JSON" "$T/orig/smartphone_integrator.json"
   ok test ! -d "$D"
 }
-mkunit; sed -i.b 's|"LD_LIBRARY_PATH=/a:/b"|"LD_PRELOAD=/x/other.so"|' "$JSON"; rm -f "$JSON.b"; cp "$JSON" "$T/orig/"
-refuse 'already preloads'
+mkunit; sed -i.b 's|"LD_LIBRARY_PATH=/a:/b:/c"|"LD_PRELOAD=/x/other.so"|' "$JSON"; rm -f "$JSON.b"; cp "$JSON" "$T/orig/"
+refuse "CarPlay's entry already preloads"
 mkunit; rm -f "$R/mnt/app/c75cp/VERSION"; refuse 'c75cp is not installed'
 mkunit; echo other > "$R/mnt/app/eso/lib/libairplay.so"; refuse 'not a build the map was verified on'
 mkunit; mkdir -p "$R/mnt/app/eso/lib/gal_dualscreen"; refuse 'mib-cluster-map is installed'
