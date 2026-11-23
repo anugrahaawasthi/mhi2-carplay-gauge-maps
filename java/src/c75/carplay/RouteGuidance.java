@@ -94,13 +94,27 @@ public final class RouteGuidance {
      *  for exactly ROUTE_SET; next() still needs a real maneuver before anything is drawn. */
     public boolean guiding() { return state > NO_ROUTE && state != ARRIVED; }
 
-    /** The next maneuver to show: the first current one that is a real maneuver. */
+    /** The next maneuver to show: the first current one that is a real maneuver. While the
+     *  phone's current maneuver is only the start of the route ("Resume on ...", car test
+     *  2026-11-22), the one after it. */
     public Maneuver next() {
+        int last = -1;
         for (int i = 0; i < current.length; i++) {
             Maneuver m = (Maneuver) maneuvers.get(new Integer(current[i]));
             if (m != null && m.type >= 0 && m.type != Maneuvers.START_ROUTE) return m;
+            if (current[i] > last) last = current[i];
         }
-        return null;
+        if (last < 0) return null;
+        Maneuver after = (Maneuver) maneuvers.get(new Integer(last + 1));
+        return (after != null && after.type >= 0 && after.type != Maneuvers.START_ROUTE) ? after : null;
+    }
+
+    /** Metres to m: distNext when m is current, plus the distance between maneuvers when m is
+     *  the maneuver after the route start. */
+    public long distanceTo(Maneuver m) {
+        if (m == null || distNext < 0) return distNext;
+        for (int i = 0; i < current.length; i++) if (current[i] == m.index) return distNext;
+        return m.distBetween >= 0 ? distNext + m.distBetween : distNext;
     }
 
     public String toString() {

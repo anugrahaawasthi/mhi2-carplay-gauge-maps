@@ -86,7 +86,10 @@ static void write_file(const char *path, const char *s)
     if (fd < 0) return;
     write(fd, s, strlen(s));
     close(fd);
-    rename(tmp, path);
+    if (rename(tmp, path) != 0) {      /* /dev/shmem on QNX 6.5 does not rename: write in place */
+        fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0) { write(fd, s, strlen(s)); close(fd); }
+    }
 }
 
 static void c75_log(const char *fmt, ...)

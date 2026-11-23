@@ -113,11 +113,12 @@ public final class ClusterBridge {
              * navigation frame, which is what copies the arrow into the cluster's DDP2 bank */
             String st = m.afterRoad;
             if ((st == null || st.length() == 0)) st = m.description;
+            long dist = rg.distanceTo(m);
             DistanceToNextManeuver d = new DistanceToNextManeuver();
-            d.showDistance = rg.distNext >= 0;
-            d.distance = rg.distNext < 0 ? 0 : (int) Math.min(rg.distNext, Integer.MAX_VALUE);
+            d.showDistance = dist >= 0;
+            d.distance = dist < 0 ? 0 : (int) Math.min(dist, Integer.MAX_VALUE);
             boolean hasStreet = street && st != null && st.length() > 0;
-            int bar = bargraph(rg.distNext);
+            int bar = bargraph(dist);
             /* showBargraph gates both the "turn into" street and the bargraph value */
             d.showBargraph = hasStreet || bar >= 0;
             d.bargraph = bar;

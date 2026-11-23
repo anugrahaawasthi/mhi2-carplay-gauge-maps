@@ -87,6 +87,18 @@ public final class HostTest {
         check(rg.distNext == 150 && rg.guiding() && "Elm".equals(rg.road), "partial update");
         rg.applyUpdate(params(p(1, u8(0))));
         check(!rg.guiding() && rg.maneuvers.size() == 0, "no route clears");
+
+        /* parked at the start (car test): current = [0] = start route; show maneuver 1 */
+        RouteGuidance st = new RouteGuidance();
+        st.applyUpdate(params(p(1, u8(6)) + p(10, u32(4)) + p(13, u16(0))));
+        st.applyManeuver(params(p(1, u16(0)) + p(3, u8(Maneuvers.START_ROUTE))));
+        check(st.next() == null, "only the start known yet");
+        st.applyManeuver(params(p(1, u16(1)) + p(3, u8(Maneuvers.LEFT)) + p(5, u32(482)) + p(11, u16(-90))));
+        RouteGuidance.Maneuver nx = st.next();
+        check(nx != null && nx.index == 1, "maneuver after the start");
+        check(st.distanceTo(nx) == 486, "distance = to start + between");
+        st.applyUpdate(params(p(10, u32(300)) + p(13, u16(1))));
+        check(st.distanceTo(st.next()) == 300, "once current, plain distance");
     }
 
     static RouteGuidance.Maneuver man(int type, int exit, int[] ja, int side) {
