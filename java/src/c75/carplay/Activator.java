@@ -19,7 +19,7 @@ import java.io.FileWriter;
  * once the HMI has run with it for HEALTHY_MS.
  */
 public final class Activator implements BundleActivator, StreamTail.Sink {
-    public static final String VERSION = "0.1.8";
+    public static final String VERSION = "0.1.9";
     static final String STREAM = "/dev/shmem/c75cp-rg.stream";
     static final String BOOTCOUNT = "/mnt/ota/c75cp/bootcount";
     static final long HEALTHY_MS = 60000;
