@@ -56,12 +56,31 @@ public final class Activator implements BundleActivator, StreamTail.Sink {
         int staleMs = conf.num("stale_s", 60) * 1000;
         Capture capture = conf.on("capture", false) ? new Capture() : null;
         boolean enabled = conf.on("cluster", true);
+        java.io.File confFile = new java.io.File(Conf.PATH);
+        long confStamp = confFile.lastModified();
+        long confCheck = 0;
 
         while (!stopping) {
             try {
                 Thread.sleep(200);
                 long now = System.currentTimeMillis();
                 if (!healthy && now - started > HEALTHY_MS) { healthy = true; resetBootCount(); }
+                /* options apply live: c75cp.sh set key=value changes the file, we pick it up */
+                if (now - confCheck > 5000) {
+                    confCheck = now;
+                    long stamp = confFile.lastModified();
+                    if (stamp != confStamp) {
+                        confStamp = stamp;
+                        conf = Conf.load(Conf.PATH);
+                        Log.debug = conf.on("debug", false);
+                        staleMs = conf.num("stale_s", 60) * 1000;
+                        capture = conf.on("capture", false) ? (capture != null ? capture : new Capture()) : null;
+                        enabled = conf.on("cluster", true);
+                        if (bridge != null) { bridge.release("options changed"); bridge = null; }
+                        dirty = true;     /* redraw the current guidance with the new options */
+                        Log.i("options reloaded");
+                    }
+                }
                 if (bridge == null && enabled) {
                     ClusterService cs = clusterService();
                     if (cs != null) bridge = new ClusterBridge(cs, conf);

@@ -57,7 +57,7 @@ public final class ClusterBridge {
         bargraphMax = c.on("bargraph", false) ? c.num("bargraph_max", 100) : 0;
         bargraphStartM = Math.max(50, c.num("bargraph_start_m", 300));
         compassFix = c.on("compass_fix", true);
-        arrowView = c.on("arrow_view", false);
+        arrowView = c.on("arrow_view", true);
         frameUpdate = c.on("frame_update", false);
         yieldToFactory = c.on("yield_to_factory", true);
         loadTable(c.str("rgi_table", "/mnt/app/c75cp/rgi-table.txt"));

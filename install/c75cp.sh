@@ -228,7 +228,10 @@ setopt() {
   grep -v "^$k=" "$D/c75cp.conf" > "$D/c75cp.conf.tmp" && echo "$k=$v" >> "$D/c75cp.conf.tmp" &&
     mv "$D/c75cp.conf.tmp" "$D/c75cp.conf"
   ro "$APP"
-  say "set $k=$v (applies after the MMI restarts; native options at the next iPhone connection)"
+  case "$k" in
+    rg*|native_*) say "set $k=$v (native option: applies at the next iPhone connection)";;
+    *) say "set $k=$v (applies within about 5 seconds)";;
+  esac
 }
 
 switch() {

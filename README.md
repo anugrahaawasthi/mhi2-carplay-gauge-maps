@@ -30,6 +30,7 @@ trip information. Start a route in Apple Maps on a cabled iPhone and the cluster
 | Arrival time or remaining time (follows the MMI's own choice) | yes | `trip_time` (auto) |
 | Approach bargraph | derived | `bargraph` (0, experimental) |
 | Arrows instead of the compass while CarPlay navigates | — | `compass_fix` (1) |
+| Cluster switches to its arrow view while CarPlay guides | — | `arrow_view` (1) |
 | Lane guidance | yes | not possible: this cluster has no lane display |
 
 It never fights the factory navigation: when the MMI's own navigation guides, CarPlay steps back.
@@ -93,9 +94,10 @@ Not changed: firmware, licences (FEC), coding, the stock bundle list, `iap2.cfg`
 
 ## Options
 
-`tools/unit.py c75 set street=0` (or `sh /mnt/app/c75cp/c75cp.sh set key=value`). Every option, with
-what it does, is listed in [install/c75cp.conf](install/c75cp.conf). HMI options apply after an MMI
-restart; native (`rg_*`) options at the next iPhone connection.
+`ssh mmi c75 set arrow_view=0` style: on the unit, `sh /mnt/app/c75cp/c75cp.sh set key=value`
+(or `tools/unit.py c75 set key=value` over telnet). Every option, with what it does, is listed in
+[install/c75cp.conf](install/c75cp.conf). Display options apply within about 5 seconds, no restart;
+native (`rg_*`, `native_*`) options at the next iPhone connection.
 
 `c75 disable` / `c75 enable` switch everything off/on without uninstalling (then restart the MMI).
 
