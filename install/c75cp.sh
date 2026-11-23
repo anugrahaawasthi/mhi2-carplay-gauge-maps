@@ -34,6 +34,11 @@ LSD_ANCHOR='^on -p 12 /ifs/jre/bin/j9 '
 LUA_FROM='return "mm-ipod -d iap2,'
 LUA_TO='return "sh /mnt/app/c75cp/mm-ipod-c75.sh -d iap2,'
 
+# Deletion safety: the folders are fixed literals. Every delete below uses ${VAR:?}, so an
+# empty variable aborts the command instead of turning into a path at the root.
+case "$D" in */mnt/app/c75cp) ;; *) echo "ERROR: unexpected install folder '$D'"; exit 1;; esac
+case "$S" in */mnt/ota/c75cp) ;; *) echo "ERROR: unexpected state folder '$S'"; exit 1;; esac
+
 # Driver builds the native library knows (it re-checks SHA-256 itself before doing anything).
 KNOWN_DRIVERS="
 50b85c875c2b7d97dad8bbeba075c15e42f49e50 K3341_MU1426
@@ -168,14 +173,14 @@ BLOCK
   case "$n" in [1-9]*) ;; *) undo; fail "lsd.sh anchor";; esac
   { [ "$n" -gt 1 ] && sed -n "1,$((n-1))p" "$LSD"; cat "$D/lsd-block.txt"; sed -n "$n,\$p" "$LSD"; } > "$LSD.c75tmp" || { undo; fail "lsd.sh edit"; }
   [ "$(count 'c75cp begin' "$LSD.c75tmp")" = 1 ] && [ "$(count "$LSD_ANCHOR" "$LSD.c75tmp")" = 1 ] &&
-    [ $(( $(wc -l < "$LSD") + 9 )) = $(wc -l < "$LSD.c75tmp") ] || { rm -f "$LSD.c75tmp"; undo; fail "lsd.sh edit check"; }
+    [ $(( $(wc -l < "$LSD") + 9 )) = $(wc -l < "$LSD.c75tmp") ] || { rm -f -- "${LSD:?}.c75tmp"; undo; fail "lsd.sh edit check"; }
 
   sed "s|$LUA_FROM|$LUA_TO|" "$LUA" > "$LUA.c75tmp" || { undo; fail "usblauncher edit"; }
-  [ "$(count "$LUA_TO" "$LUA.c75tmp")" = 1 ] && [ "$(count "$LUA_FROM" "$LUA.c75tmp")" = 0 ] || { rm -f "$LUA.c75tmp"; undo; fail "usblauncher edit check"; }
+  [ "$(count "$LUA_TO" "$LUA.c75tmp")" = 1 ] && [ "$(count "$LUA_FROM" "$LUA.c75tmp")" = 0 ] || { rm -f -- "${LUA:?}.c75tmp"; undo; fail "usblauncher edit check"; }
 
   mv "$LSD.c75tmp" "$LSD" && mv "$LUA.c75tmp" "$LUA" || { undo; fail "replace files"; }
   echo "$VERSION" > "$D/VERSION"
-  rm -f "$S/bootcount" "$S/SAFE_MODE"
+  rm -f -- "${S:?}/bootcount" "${S:?}/SAFE_MODE"
   trap - INT TERM HUP
   ro "$SYS"; ro "$APP"
   say "changed: $LSD (c75cp block), $LUA (mm-ipod launcher); added: $D"
@@ -185,8 +190,8 @@ BLOCK
 
 undo() {
   rollback_edits
-  rm -f "$LSD.c75tmp" "$LUA.c75tmp"
-  for f in $PAYLOAD VERSION bundles.properties rgi-table.txt lsd-block.txt; do rm -f "$D/$f"; done
+  rm -f -- "${LSD:?}.c75tmp" "${LUA:?}.c75tmp"
+  for f in $PAYLOAD VERSION bundles.properties rgi-table.txt lsd-block.txt; do rm -f -- "${D:?}/${f:?}"; done
   ro "$SYS"; ro "$APP"
   say "AUTO_ROLLBACK=PASS (originals restored)"
 }
@@ -206,8 +211,8 @@ uninstall() {
   done
   [ $bad = 0 ] || { ro "$SYS"; ro "$APP"; fail "uninstall incomplete; $D kept"; }
   mkdir -p "$S/last-backup" && cp -p "$BK"/* "$S/last-backup/" 2>/dev/null
-  rm -rf "$D"
-  rm -f "$S/bootcount" "$S/SAFE_MODE"
+  rm -rf -- "${D:?}"
+  rm -f -- "${S:?}/bootcount" "${S:?}/SAFE_MODE"
   ro "$SYS"; ro "$APP"
   say "UNINSTALL=PASS (a copy of the backup stays in $S/last-backup)"
   say "DONE - restart the MMI"
@@ -230,7 +235,7 @@ switch() {
   installed || fail "not installed"
   rw "$APP" || fail "cannot remount $APP writable"
   if [ "$1" = off ]; then touch "$D/disable"; say "disabled (stock behaviour after a restart)"
-  else rm -f "$D/disable"; say "enabled (after a restart)"; fi
+  else rm -f -- "${D:?}/disable"; say "enabled (after a restart)"; fi
   ro "$APP"
 }
 
@@ -247,7 +252,8 @@ status() {
 }
 
 resetguard() {
-  rm -f "$S/SAFE_MODE" "$S/STALLED" "$S/bootcount" /dev/shmem/c75cp-mmipod.pending /dev/shmem/c75cp-mmipod.skipped /dev/shmem/c75cp-ident.rejected
+  rm -f -- "${S:?}/SAFE_MODE" "${S:?}/STALLED" "${S:?}/bootcount"
+  rm -f -- /dev/shmem/c75cp-mmipod.pending /dev/shmem/c75cp-mmipod.skipped /dev/shmem/c75cp-ident.rejected
   say "safe mode cleared"
 }
 

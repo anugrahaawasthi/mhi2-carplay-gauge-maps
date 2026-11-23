@@ -19,8 +19,14 @@ BK=$D/backup
 HERE=$(cd "$(dirname "$0")" && pwd)
 MIB=${C75_MIB:-$(cd "$HERE/.." && pwd)/mod/sshd}
 INETD=$SYS/etc/inetd.conf
+SSHENV=$APP/root/.ssh/environment
 ANCHOR='port domain keep state'
 MARK='# c75ssh'
+
+# Deletion safety: the folders are fixed literals. Every delete below uses ${VAR:?}, so an
+# empty variable aborts the command instead of turning into a path at the root.
+case "$D" in */mnt/app/c75ssh) ;; *) echo "ERROR: unexpected install folder '$D'"; exit 1;; esac
+case "$SSHENV" in */mnt/app/root/.ssh/environment) ;; *) echo "ERROR: unexpected path '$SSHENV'"; exit 1;; esac
 
 say() { echo "$*"; return 0; }
 fail() { say "ERROR: $*"; exit 1; }
@@ -59,6 +65,7 @@ install() {
   [ -f "$D/VERSION" ] && fail "already installed; uninstall first"
   [ "$(count "$MARK" "$INETD")" = 0 ] || fail "inetd.conf already has a c75ssh line"
   grep -q '^ssh' "$INETD" && fail "inetd.conf already starts an ssh server (M.I.B.?); remove that first"
+  [ -e "$SSHENV" ] && fail "$SSHENV exists already"
   files=""
   for pf in $SYS/etc/pf*.conf; do
     [ -f "$pf" ] || continue
@@ -102,7 +109,8 @@ StrictModes no
 UseDNS no
 PrintMotd no
 LoginGraceTime 60
-Subsystem sftp /mnt/app/c75ssh/usr/libexec/sftp-server
+Subsystem sftp /mnt/app/c75ssh/sftp-wrapper
+PermitUserEnvironment yes
 EOF
   cat > "$D/start_sshd" <<'EOF'
 #!/bin/sh
@@ -112,6 +120,18 @@ export LD_LIBRARY_PATH=/mnt/app/c75ssh/usr/lib:/mnt/app/root/lib-target:/eso/lib
 exec /mnt/app/c75ssh/usr/sbin/sshd -i -f /mnt/app/c75ssh/sshd_config
 EOF
   chmod 755 "$D/start_sshd"
+  # sftp-server needs the bundled libcrypto; sessions otherwise start with a bare environment
+  cat > "$D/sftp-wrapper" <<'EOF'
+#!/bin/sh
+export LD_LIBRARY_PATH=/mnt/app/c75ssh/usr/lib:/mnt/app/armle/lib:/mnt/app/armle/usr/lib
+exec /mnt/app/c75ssh/usr/libexec/sftp-server "$@"
+EOF
+  chmod 755 "$D/sftp-wrapper"
+  cat > "$D/environment" <<'EOF'
+PATH=/mnt/app/c75ssh/usr/bin:/proc/boot:/bin:/usr/bin:/usr/sbin:/sbin:/mnt/app/armle/bin:/mnt/app/armle/sbin:/mnt/app/armle/usr/bin:/mnt/app/armle/usr/sbin
+LD_LIBRARY_PATH=/mnt/app/c75ssh/usr/lib:/mnt/app/root/lib-target:/eso/lib:/mnt/app/usr/lib:/mnt/app/armle/lib:/mnt/app/armle/lib/dll:/mnt/app/armle/usr/lib
+EOF
+  mkdir -p "$APP/root/.ssh" && cp "$D/environment" "$SSHENV" || { undo; fail "ssh environment"; }
   if [ -z "$C75_ROOT" ]; then
     LD_LIBRARY_PATH=$D/usr/lib:$LD_LIBRARY_PATH $D/usr/bin/ssh-keygen -q -t rsa -b 2048 -N '' -f "$D/ssh_host_rsa_key" ||
       { undo; fail "host key generation"; }
@@ -142,7 +162,7 @@ EOF
       a=$(/mnt/app/armle/sbin/pfctl -n -f "$pf" 2>&1); ra=$?
       b=$(/mnt/app/armle/sbin/pfctl -n -f "$pf.c75tmp" 2>&1); rb=$?
       if [ $rb != 0 ] && { [ $ra = 0 ] || [ "$a" != "$b" ]; }; then
-        rm -f "$pf.c75tmp"; undo; fail "pfctl rejects the edited $(basename $pf): $b"
+        rm -f -- "${pf:?}.c75tmp"; undo; fail "pfctl rejects the edited $(basename $pf): $b"
       fi
     fi
   done
@@ -155,8 +175,12 @@ EOF
 
 undo() {
   restore_all
-  rm -f $SYS/etc/pf*.conf.c75tmp "$INETD.c75tmp"
-  rm -rf "$D/usr" "$D/ssh_host_rsa_key"* "$D/authorized_keys" "$D/sshd_config" "$D/start_sshd" "$D/VERSION"
+  for pf in $SYS/etc/pf*.conf; do rm -f -- "${pf:?}.c75tmp"; done
+  rm -f -- "${INETD:?}.c75tmp"
+  rm -rf -- "${D:?}/usr"
+  rm -f -- "${D:?}/ssh_host_rsa_key" "${D:?}/ssh_host_rsa_key.pub" "${D:?}/authorized_keys" \
+           "${D:?}/sshd_config" "${D:?}/start_sshd" "${D:?}/sftp-wrapper" "${D:?}/VERSION"
+  if [ -f "$D/environment" ]; then rm -f -- "${SSHENV:?}" "${D:?}/environment"; fi
   ro "$SYS"; ro "$APP"
   say "AUTO_ROLLBACK=PASS"
 }
@@ -166,7 +190,9 @@ uninstall() {
   rw "$APP" || fail "cannot remount $APP writable"
   rw "$SYS" || { ro "$APP"; fail "cannot remount $SYS writable"; }
   restore_all || { ro "$SYS"; ro "$APP"; fail "uninstall incomplete; $D kept"; }
-  rm -rf "$D"
+  rm -f -- "${SSHENV:?}"
+  rmdir "$APP/root/.ssh" 2>/dev/null
+  rm -rf -- "${D:?}"
   ro "$SYS"; ro "$APP"
   say "UNINSTALL=PASS - restart the MMI to close port 22"
 }
