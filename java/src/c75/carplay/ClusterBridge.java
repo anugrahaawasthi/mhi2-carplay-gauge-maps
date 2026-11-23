@@ -44,6 +44,7 @@ public final class ClusterBridge {
     private final String tripTime;            /* auto | eta | rtt | off */
     private final int mapView;                /* view held while the CarPlay map streams; -1 = leave */
     private final boolean mapValid;           /* tell the HMI the cluster has a valid map then */
+    private final boolean mapCompassFix;      /* compass fix also while the map streams (HUD needs it) */
     private final int bargraphMax;                    /* bargraph off when <= 0 */
     private final long bargraphStartM, bargraphCapM;
     private final boolean bargraphAdaptive;
@@ -74,12 +75,13 @@ public final class ClusterBridge {
         yieldToFactory = c.on("yield_to_factory", true);
         mapView = viewOption(c.str("map_view", "map"));
         mapValid = c.on("map_valid", true);
+        mapCompassFix = c.on("map_compass_fix", true);
         loadTable(c.str("rgi_table", "/mnt/app/c75cp/rgi-table.txt"));
         Log.i("bridge ready: street=" + street + " compass_fix=" + compassFix + " arrow_view=" + arrowView
             + " frame_update=" + frameUpdate + " angle_sign=" + maneuvers.angleSign + " table=" + table.size()
             + " current_street=" + currentStreet + " dest_distance=" + destDistance + " trip_time=" + tripTime
             + " bargraph=" + bargraphMax + "/" + bargraphStyle + "/" + bargraphStartM + "m"
-            + " map_view=" + mapView + " map_valid=" + mapValid);
+            + " map_view=" + mapView + " map_valid=" + mapValid + " map_compass_fix=" + mapCompassFix);
     }
 
     static boolean factoryGuiding() {
@@ -120,7 +122,9 @@ public final class ClusterBridge {
             boolean map = mapStreaming();
             /* with the CarPlay map on the cluster, the map is the view: arrows would hide it */
             if (arrowView && !map) holdArrowView();
-            if (compassFix && !map) holdCompassFlagOff();
+            /* car test 0.1.10: with the "phone navigates" flag left set, the HMI shows its compass
+             * and sends the HUD nothing, so the compass fix stays on with the map too */
+            if (compassFix && (!map || mapCompassFix)) holdCompassFlagOff();
             if (changed || now - lastAssert > 10000) {
                 cs.updateRgActive(true);          /* the HUD needs it; the HMI then re-picks the view */
                 cs.updateCombiServiceHUDInfo(true);
