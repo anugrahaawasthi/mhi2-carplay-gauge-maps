@@ -109,12 +109,20 @@ public final class RouteGuidance {
         return (after != null && after.type >= 0 && after.type != Maneuvers.START_ROUTE) ? after : null;
     }
 
-    /** Metres to m: distNext when m is current, plus the distance between maneuvers when m is
-     *  the maneuver after the route start. */
+    /** Metres to m. distNext is the distance to the FIRST current maneuver; for a later one
+     *  (Apple Maps: the turn after the route start; Google Maps lists start and turn both as
+     *  current, car test 2026-11-22) add the distance between maneuvers up to m. */
     public long distanceTo(Maneuver m) {
-        if (m == null || distNext < 0) return distNext;
-        for (int i = 0; i < current.length; i++) if (current[i] == m.index) return distNext;
-        return m.distBetween >= 0 ? distNext + m.distBetween : distNext;
+        if (m == null || distNext < 0 || current.length == 0) return distNext;
+        int first = current[0];
+        if (m.index <= first) return distNext;
+        long d = distNext;
+        for (int i = first + 1; i <= m.index; i++) {
+            Maneuver x = (Maneuver) maneuvers.get(new Integer(i));
+            if (x == null || x.distBetween < 0) return distNext;   /* unknown gap: do not guess */
+            d += x.distBetween;
+        }
+        return d;
     }
 
     public String toString() {

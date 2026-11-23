@@ -99,6 +99,15 @@ public final class HostTest {
         check(st.distanceTo(nx) == 486, "distance = to start + between");
         st.applyUpdate(params(p(10, u32(300)) + p(13, u16(1))));
         check(st.distanceTo(st.next()) == 300, "once current, plain distance");
+
+        /* Google Maps: start and turn both current, distNext is to the start */
+        RouteGuidance gm = new RouteGuidance();
+        gm.applyUpdate(params(p(1, u8(1)) + p(10, u32(4)) + p(13, u16(0) + u16(1))));
+        gm.applyManeuver(params(p(1, u16(0)) + p(3, u8(Maneuvers.START_ROUTE))));
+        gm.applyManeuver(params(p(1, u16(1)) + p(3, u8(Maneuvers.LEFT)) + p(5, u32(402))));
+        check(gm.next().index == 1 && gm.distanceTo(gm.next()) == 406, "google: start + gap, not 4 m");
+        gm.applyManeuver(params(p(1, u16(2)) + p(3, u8(Maneuvers.RIGHT))));
+        check(gm.distanceTo((RouteGuidance.Maneuver) gm.maneuvers.get(new Integer(2))) == 4, "unknown gap: no guess");
     }
 
     static RouteGuidance.Maneuver man(int type, int exit, int[] ja, int side) {
