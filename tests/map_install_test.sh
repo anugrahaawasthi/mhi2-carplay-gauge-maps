@@ -21,7 +21,7 @@ cat > "$T/jsonlint" <<'EOF'
 # stand-in for the unit's jsonlint: jsonlint --file F
 [ "$1" = --file ] || exit 2
 [ -n "${FAKE_LINT_REJECT:-}" ] && grep -q "$FAKE_LINT_REJECT" "$2" && exit 1
-python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$2" 2>/dev/null
+python3 -I -c 'import json,sys,re; json.loads("".join(l for l in open(sys.argv[1]) if not re.match(r"\s*#", l)))' "$2" 2>/dev/null
 EOF
 chmod 755 "$T/jsonlint"
 
@@ -34,6 +34,9 @@ mkunit() {
   echo "stand-in airplay library" > "$R/mnt/app/eso/lib/libairplay.so"
   cat > "$R/mnt/system/etc/eso/production/smartphone_integrator.json" <<'EOF'
 {
+    ############################
+    # stand-in, comment lines like the unit's file
+    ############################
     "version":1,
     "children":{
         "androidauto":{
@@ -113,7 +116,8 @@ for f in libc75map.so libdmdtflush.so clustermap.sh stream-player player.conf c7
 ok test -x "$D/stream-player"
 ok python3 -I - "$JSON" <<'EOF'
 import json, sys
-d = json.load(open(sys.argv[1]))
+import re
+d = json.loads("".join(l for l in open(sys.argv[1]) if not re.match(r"\s*#", l)))
 cp = d["children"]["carplay"]["envs"]
 assert cp[:3] == ["LD_PRELOAD=/mnt/app/c75map/libc75map.so", "ALTSCREEN111_WIDTH=800", "ALTSCREEN111_HEIGHT=298"], cp
 assert cp[3:] == ["LD_LIBRARY_PATH=/a:/b:/c", "IPL_CONFIG_DIR_DIO_MANAGER=/etc/eso/production"], cp
