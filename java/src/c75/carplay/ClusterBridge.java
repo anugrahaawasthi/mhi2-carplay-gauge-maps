@@ -170,7 +170,8 @@ public final class ClusterBridge {
     private void pushTrip(RouteGuidance rg) {
         boolean eta = useEta();
         if (!tripTime.equals("off")) {
-            if (eta && rg.eta > 0) callPrivate("updateArrivalTime", true, etaMillis(rg.eta));
+            if (eta && rg.timeRemaining >= 0) callPrivate("updateArrivalTime", true, arrival(System.currentTimeMillis(), rg.timeRemaining));
+            else if (eta && rg.eta > 0) callPrivate("updateArrivalTime", true, etaMillis(rg.eta));
             else if (!eta && rg.timeRemaining >= 0) callPrivate("updateRemainingTravelTime", true, rg.timeRemaining * 1000L);
         }
         if (destDistance && rg.distRemaining >= 0) callPrivateInt("updateDistanceToDestination", (int) Math.min(rg.distRemaining, Integer.MAX_VALUE));
@@ -183,6 +184,11 @@ public final class ClusterBridge {
         callPrivateInt("updateDistanceToDestination", -1);
         flushGroup("travelParametersGroup");
     }
+
+    /** Arrival on the car's own clock, the way the factory computes it (now + remaining).
+     *  The MMI keeps local time in its clock, so the iPhone's true UTC arrival time would show
+     *  shifted by the time zone (5 h in New Jersey, car test 2026-11-22). */
+    static long arrival(long nowMs, long remainingS) { return nowMs + remainingS * 1000L; }
 
     /** iAP2 gives the arrival time as seconds since 1970; accept milliseconds too. */
     static long etaMillis(long v) { return v > 100000000000L ? v : v * 1000L; }

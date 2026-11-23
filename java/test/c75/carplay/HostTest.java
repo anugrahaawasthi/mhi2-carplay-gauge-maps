@@ -108,6 +108,12 @@ public final class HostTest {
         check(gm.next().index == 1 && gm.distanceTo(gm.next()) == 406, "google: start + gap, not 4 m");
         gm.applyManeuver(params(p(1, u16(2)) + p(3, u8(Maneuvers.RIGHT))));
         check(gm.distanceTo((RouteGuidance.Maneuver) gm.maneuvers.get(new Integer(2))) == 4, "unknown gap: no guess");
+
+        /* Google Maps parked (car test): no distance to the next maneuver at all -> show none */
+        RouteGuidance nd = new RouteGuidance();
+        nd.applyUpdate(params(p(1, u8(1)) + p(7, u32(4184)) + p(13, u16(1))));
+        nd.applyManeuver(params(p(1, u16(1)) + p(3, u8(Maneuvers.LEFT))));
+        check(nd.distanceTo(nd.next()) == -1, "no turn distance known: -1, never the trip distance");
     }
 
     static RouteGuidance.Maneuver man(int type, int exit, int[] ja, int side) {
@@ -184,6 +190,7 @@ public final class HostTest {
         check(Conf.load("/nonexistent").num("x", 3) == 3, "missing file");
         check(ClusterBridge.etaMillis(1800000000L) == 1800000000000L, "eta seconds -> ms");
         check(ClusterBridge.etaMillis(1800000000000L) == 1800000000000L, "eta already ms");
+        check(ClusterBridge.arrival(1000000L, 360) == 1360000L, "arrival = car clock + remaining");
     }
 
     static void testTable() throws Exception {
