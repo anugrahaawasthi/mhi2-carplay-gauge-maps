@@ -10,3 +10,5 @@ ipod-drvr-iap2.so
 libairplay.so
 libc.so.3
 .cache/
+# every built package, kept for rollback (holds third-party binaries: never commit)
+releases/

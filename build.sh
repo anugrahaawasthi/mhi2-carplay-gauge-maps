@@ -105,6 +105,13 @@ echo "== installer: dry runs on a fake unit"
 sh tests/install_test.sh "$PKG"
 sh tests/map_install_test.sh "$MAP"
 
+echo "== archive: every built package is kept for rollback (releases/, never committed)"
+REL="$H/releases/$VERSION-$(git -C "$H" describe --always --dirty 2>/dev/null || echo nogit)"
+[ -e "$REL" ] && REL="$REL-$(date -u +%Y%m%dT%H%M%SZ)"   # never overwrite an archive
+mkdir -p "$REL" && cp -Rp "$PKG" "$MAP" "$REL/" &&
+  (cd "$REL" && find . -type f ! -name SHA256SUMS | sort | xargs shasum -a 256 > SHA256SUMS)
+echo "archived: $REL"
+
 echo
 echo "out/c75cp/ (version $VERSION):"
 cat "$PKG/MANIFEST.sha256"
