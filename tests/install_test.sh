@@ -108,7 +108,7 @@ for f in "$T/root/mnt/ota/c75cp/MAP_SAFE_MODE" "$T/root/mnt/ota/c75cp/map-bad-bo
 run status; ok has 'boots with bad sessions 0 of 3, bad sessions in a row this boot 0 of 2' "$T/out"
 ok test "$(grep -c 'MAP SAFE MODE' "$T/out")" = 0
 rm -rf -- "${APP:?}/c75map"
-run status; ok test "$(grep -c 'cluster map' "$T/out")" = 0     # no map installed, no map section
+run status; ok test "$(grep -c -- '--- cluster map' "$T/out")" = 0     # no map installed, no map section
 
 # --- uninstall: byte-for-byte originals ---
 run uninstall; ok has UNINSTALL=PASS "$T/out"
