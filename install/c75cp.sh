@@ -8,7 +8,8 @@
 #   sh c75cp.sh status           what is installed and what it is doing
 #   sh c75cp.sh set KEY=VALUE    change an option in c75cp.conf (applies after a restart)
 #   sh c75cp.sh disable|enable   switch everything off/on without uninstalling
-#   sh c75cp.sh reset-guard      leave safe mode after you have fixed the cause
+#   sh c75cp.sh reset-guard      leave safe mode after you have fixed the cause (also the
+#                                cluster map's guards: MAP_SAFE_MODE, bad boots, inert)
 #   sh c75cp.sh collect          copy the files needed to port a new firmware to the SD card
 #
 # Run it from the payload folder (e.g. /fs/sda0/c75cp/). Nothing is written by check,
@@ -22,6 +23,7 @@ OTA=${C75_ROOT:-}/mnt/ota
 RCCP=${C75_RCC:-/net/rcc}
 D=$APP/c75cp
 S=$OTA/c75cp
+SHM=${C75_SHM:-/dev/shmem}
 BK=$D/backup
 LSD=$APP/eso/hmi/lsd/lsd.sh
 LUA=$SYS/etc/usblauncher_otg.lua
@@ -250,6 +252,13 @@ status() {
   say "HMI boot count: $(cat $S/bootcount 2>/dev/null || echo -)"
   [ -f /dev/shmem/c75cp-mmipod.skipped ] && say "mm-ipod: $(cat /dev/shmem/c75cp-mmipod.skipped)"
   [ -f "$S/STALLED" ] && say "WATCHDOG fired earlier: $(cat $S/STALLED) (mm-ipod runs stock until reset-guard)"
+  if [ -d "$APP/c75map" ] || [ -f "$S/MAP_SAFE_MODE" ]; then
+    say "--- cluster map (details: sh /mnt/app/c75map/c75map.sh status)"
+    [ -f "$S/MAP_SAFE_MODE" ] && say "MAP SAFE MODE: $(cat $S/MAP_SAFE_MODE)  (fix the cause, then: sh c75cp.sh reset-guard)"
+    [ -f "$SHM/c75cp-map.inert" ] && say "map inert until the next restart: $(cat $SHM/c75cp-map.inert)"
+    say "map guard: boots with bad sessions $(cat $S/map-bad-boots 2>/dev/null || echo 0) of 3," \
+        "bad sessions in a row this boot $(cat $SHM/c75cp-map.bad 2>/dev/null || echo 0) of 2"
+  fi
   say "--- native (mm-ipod)"; cat /dev/shmem/c75cp-native.status 2>/dev/null || say "no status yet (connect the iPhone)"
   tail -8 "$S/native.log" 2>/dev/null
   say "--- HMI bundle"; tail -8 "$S/java.log" 2>/dev/null || say "no log yet"
@@ -259,7 +268,9 @@ status() {
 resetguard() {
   rm -f -- "${S:?}/SAFE_MODE" "${S:?}/STALLED" "${S:?}/bootcount"
   rm -f -- /dev/shmem/c75cp-mmipod.pending /dev/shmem/c75cp-mmipod.skipped /dev/shmem/c75cp-ident.rejected
-  say "safe mode cleared"
+  rm -f -- "${S:?}/MAP_SAFE_MODE" "${S:?}/map-bad-boots"
+  rm -f -- "${SHM:?}/c75cp-map.inert" "${SHM:?}/c75cp-map.starts" "${SHM:?}/c75cp-map.bad"
+  say "safe mode cleared (c75cp and the cluster map)"
 }
 
 collect() {

@@ -143,6 +143,10 @@ by SHA-1 against the backup taken at install); a copy of the backup stays in `/m
 - **HMI boot guard (safe mode).** `lsd.sh` counts HMI starts with the bundle; after three in a row
   without the bundle reporting healthy (60 s of running), it stops loading it and writes
   `/mnt/ota/c75cp/SAFE_MODE`. `c75 status` shows it; `c75 reset-guard` clears it after you fix the cause.
+- **Cluster map guard (map safe mode).** A CarPlay session that ends within 20 s without cluster video
+  counts as bad; two in a row leave the map off until the next restart, and the third boot on which that
+  happens writes `/mnt/ota/c75cp/MAP_SAFE_MODE` (map off until cleared; CarPlay and the arrows keep
+  working). `c75 status` shows it under "cluster map"; `c75 reset-guard` clears it with the rest.
 - **Exact builds only.** The native library acts only on a known driver SHA-256 and re-checks every
   address in memory first; the installer edits a file only if its anchor line appears exactly once.
 

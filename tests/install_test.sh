@@ -40,7 +40,7 @@ EOF
   cp "$T/root/mnt/system/etc/usblauncher_otg.lua" "$T/lua.orig"
 }
 
-run() { C75_ROOT=$T/root C75_RCC=$T/rcc C75_SHA1="shasum -a 1" $SH "$T/sd/c75cp/c75cp.sh" "$@" > "$T/out" 2>&1; }
+run() { C75_ROOT=$T/root C75_RCC=$T/rcc C75_SHM=$T/shm C75_SHA1="shasum -a 1" $SH "$T/sd/c75cp/c75cp.sh" "$@" > "$T/out" 2>&1; }
 
 APP=$T/root/mnt/app; D=$APP/c75cp; LSD=$APP/eso/hmi/lsd/lsd.sh; LUA=$T/root/mnt/system/etc/usblauncher_otg.lua
 
@@ -90,6 +90,25 @@ run set 'bad key=1'; ok has ERROR "$T/out"
 run disable; ok test -f "$D/disable"
 run enable; ok test ! -f "$D/disable"
 run status; ok has 'installed: ' "$T/out"
+
+# --- the cluster map's guard: shown by status, cleared by reset-guard (car 2026-11-24: the map
+# was off and c75 status said nothing) ---
+mkdir -p "$T/root/mnt/ota/c75cp" "$T/shm" "$APP/c75map"
+echo 'bad CarPlay sessions with the cluster map on 3 boots' > "$T/root/mnt/ota/c75cp/MAP_SAFE_MODE"
+echo 3 > "$T/root/mnt/ota/c75cp/map-bad-boots"
+echo '2 CarPlay sessions in a row ended within 20 s without cluster video' > "$T/shm/c75cp-map.inert"
+echo 2 > "$T/shm/c75cp-map.bad"; echo 1 > "$T/shm/c75cp-map.starts"
+run status
+ok has 'MAP SAFE MODE: bad CarPlay sessions with the cluster map on 3 boots' "$T/out"
+ok has 'map inert until the next restart: 2 CarPlay sessions' "$T/out"
+ok has 'boots with bad sessions 3 of 3, bad sessions in a row this boot 2 of 2' "$T/out"
+run reset-guard; ok has 'cleared (c75cp and the cluster map)' "$T/out"
+for f in "$T/root/mnt/ota/c75cp/MAP_SAFE_MODE" "$T/root/mnt/ota/c75cp/map-bad-boots" \
+         "$T/shm/c75cp-map.inert" "$T/shm/c75cp-map.bad" "$T/shm/c75cp-map.starts"; do ok test ! -e "$f"; done
+run status; ok has 'boots with bad sessions 0 of 3, bad sessions in a row this boot 0 of 2' "$T/out"
+ok test "$(grep -c 'MAP SAFE MODE' "$T/out")" = 0
+rm -rf -- "${APP:?}/c75map"
+run status; ok test "$(grep -c 'cluster map' "$T/out")" = 0     # no map installed, no map section
 
 # --- uninstall: byte-for-byte originals ---
 run uninstall; ok has UNINSTALL=PASS "$T/out"
