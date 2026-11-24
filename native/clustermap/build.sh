@@ -20,7 +20,8 @@ X=${CROSS:-arm-none-eabi}
 CC=$X-gcc
 command -v "$CC" >/dev/null || { echo "need $CC (brew install arm-none-eabi-gcc arm-none-eabi-binutils)"; exit 1; }
 
-SDP_REPO=https://github.com/luka-dev/qnx65-armv7-toolchain
+# C75_SDP_REPO: another copy of that repo (e.g. a local mirror clone) if GitHub's is unavailable
+SDP_REPO=${C75_SDP_REPO:-https://github.com/luka-dev/qnx65-armv7-toolchain}
 SDP_REV=baa4522
 if [ -z "${QNX_INC:-}" ]; then
   CACHE=${C75_CACHE:-$H/../../.cache}
