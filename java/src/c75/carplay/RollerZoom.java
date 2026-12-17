@@ -1,5 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later
- * Own work; the in-house tree carries the same file under its own licence tag. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 package c75.carplay;
 
 import java.lang.reflect.InvocationHandler;

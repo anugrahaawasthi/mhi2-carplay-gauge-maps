@@ -1,4 +1,4 @@
-# mhi2-c75-carplay
+# mhi2-carplay-gauge-maps
 
 Apple CarPlay turn-by-turn guidance on the factory instrument cluster and head-up display of the
 **Audi A6/A7 C7.5 (4G, 2016–2018)** with **MMI Navigation plus (MIB2 High / MHI2)**, drawn the way the
@@ -9,10 +9,11 @@ trip information. Start a route in Apple Maps on a cabled iPhone and the cluster
 > written by Claude (Anthropic) in Claude Code, directed by the owner, who tests every step in their own
 > car. Read it and test it yourself before you trust it in yours.
 
-> **Status.** Turn-by-turn on the cluster and HUD is car-tested on `MHI2_US_AU57x_K3341` MU 1426
-> (2016 A7, Apple Maps and Google Maps, town and highway). The **CarPlay map on the cluster** is new and
-> **not yet car-tested**: it ships switched off and is tested in stages (see below and
-> [docs/TESTING.md](docs/TESTING.md)).
+> **Status: alpha.** Turn-by-turn on the cluster and HUD is car-tested on `MHI2_US_AU57x_K3341` MU 1426
+> (2016 A7, Apple Maps and Google Maps, town and highway). The **CarPlay map on the cluster** and the
+> **steering-wheel zoom** for it are new and **not yet car-tested**: the map ships switched off and is
+> tested in stages (see below and [docs/TESTING.md](docs/TESTING.md)). The last build tested in a car is
+> the `v0.1.16` tag; later builds add features that have not been in a car yet.
 
 > **At your own risk.** This puts native code into the head unit's iPhone process and a bundle into the
 > MMI's Java HMI. It never writes to other control units, flashes firmware or touches licences/coding.
@@ -48,7 +49,7 @@ native CarPlay cluster support show it. A separate install, `c75map`, on top of 
   as shipped in [mib-cluster-map](https://github.com/MacsInSpace/mib-cluster-map), with our safety
   changes: it does nothing unless your `libairplay.so` is a build it was verified on (SHA-256); with the
   map off, every call goes straight to stock CarPlay; the session-end rule matches stock CarPlay's (the
-  upstream rule is the likely cause of a black centre screen reported on another Audi); and guards stop
+  original rule is the likely cause of a black centre screen reported on another Audi); and guards stop
   it after repeated bad sessions or three plug-ins within two minutes.
 - `stream-player`, mib-cluster-map's player (unmodified, pinned), draws that video in the cluster's
   map window and gives the window back to the stock map when CarPlay stops.
@@ -63,13 +64,15 @@ c75 set clustermap=verify                # then restart the MMI
 (hooks in, nothing shown) → `on`. Each step applies at the next iPhone connection. Before the first
 `on`, use **Forget This Car** on the iPhone, so it asks the car again which displays it has. While the
 map is showing, `arrow_view` leaves the cluster on the map; the HUD keeps its arrows.
+While the map shows, the steering-wheel roller zooms it (`zoom`, on by default; `zoom_invert=1` if it
+zooms the wrong way). This is **not yet car-tested**. Without the CarPlay map the roller works as always.
 `sh /mnt/app/c75map/c75map.sh uninstall` takes both edits out again (byte-for-byte, checked).
 
 ## Supported
 
 | Firmware (MMI → Setup → Version information) | Status |
 | --- | --- |
-| `MHI2_US_AU57x_K3341`, MU 1426 (North America, final US release) | primary target, first car test pending |
+| `MHI2_US_AU57x_K3341`, MU 1426 (North America, final US release) | primary target: turn-by-turn car-tested; cluster map and wheel zoom not yet |
 | `MHI2_ER_AU57x_K3663`, MU 1425 (Europe/RoW) | same iPhone driver layout; untested with this package |
 
 The native part checks the SHA-256 of your iPhone driver and does nothing on any build it does not know.
@@ -86,7 +89,13 @@ Other MHI2 cars and trains: see [docs/PORTING.md](docs/PORTING.md).
   arm-none-eabi-binutils`), a **JDK 8** (the MMI runs Java 1.4 class files; newer JDKs cannot target
   them), Python 3 and a C compiler. No QNX SDK and no file from the car are needed to build.
 
-## Build
+## Download (alpha) or build
+
+Prebuilt packages are on the [Releases](../../releases) page. They are **alpha builds**: test them parked,
+keep M.I.B. at hand, and check each zip against the release's `SHA256SUMS`. `c75cp-*.zip` is the
+turn-by-turn package, `c75map-*.zip` the optional CarPlay map. Unzip one to get the `c75cp/` (or `c75map/`)
+folder used in the steps below. Each release is built from the commit its tag points to. To build it
+yourself:
 
 ```
 ./build.sh
@@ -101,7 +110,8 @@ from your own unit.
 
 Parked, **engine running or a charger on the battery** for every write step.
 
-1. `tools/sd.sh /Volumes/YOURCARD` copies `out/c75cp/` to the card and verifies it. Put the card in SD1.
+1. `tools/sd.sh /Volumes/YOURCARD` copies `out/c75cp/` to the card and verifies it (with a release zip,
+   copy its `c75cp/` folder to the card's top level). Put the card in SD1.
 2. Connect to the unit and run the read-only check:
    `tools/unit.py c75 check` (or on the unit: `sh /fs/sda0/c75cp/c75cp.sh check`). Expect `CHECK=PASS`.
 3. `tools/unit.py c75 install`. It verifies the payload, backs up the two files it edits and checks the
@@ -160,9 +170,12 @@ route: write `<metres> <arrow shorts>` to `/fs/tmpfs/c75cp-test` (e.g. `echo 250
 
 ## Credits and licences
 
-GPL-3.0-or-later. Built on the work of others; see [NOTICE.md](NOTICE.md) for who did what. The
-cluster map's hook is harman-f's (GPL-3.0) with our changes marked `c75cp:`; its player is
-mib-cluster-map's (GPL-3.0, with FFmpeg under LGPL-2.1+), see [docs/STREAM-PLAYER.txt](docs/STREAM-PLAYER.txt).
+GNU General Public License v3.0 ([LICENSE](LICENSE)): our own files are GPL-3.0-or-later, and the files
+based on mib-cluster-map and harman-f's hook are GPL-3.0 as those projects state. Built on the work of
+others; see [NOTICE.md](NOTICE.md) for who did what and every library used. The cluster map's hook is
+harman-f's (GPL-3.0) with our changes marked `c75cp:`; its player is mib-cluster-map's (GPL-3.0, with
+FFmpeg under LGPL-2.1+), see [docs/STREAM-PLAYER.txt](docs/STREAM-PLAYER.txt). The package itself is
+called `c75cp` (and `c75map`); this repository was developed as `mhi2-c75-carplay`.
 
 ## Discussion
 

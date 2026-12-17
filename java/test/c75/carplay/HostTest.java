@@ -279,7 +279,7 @@ public final class HostTest {
 
     static void testRollerZoom() {
         eq(hexBytes(RollerZoom.datagram(RollerZoom.tagBytes("MZ01"), 3)), "4d5a303100000003", "zoom datagram +3, installed hook's tag");
-        eq(hexBytes(RollerZoom.datagram(RollerZoom.tagBytes("C75Z"), -2)), "4337355afffffffe", "zoom datagram -2, in-house tag");
+        eq(hexBytes(RollerZoom.datagram(RollerZoom.tagBytes("C75Z"), -2)), "4337355afffffffe", "zoom datagram -2, another tag");
         eq(hexBytes(RollerZoom.tagBytes("AB")), "41422020", "short tag padded");
         check(RollerZoom.steps("increment", 2, false) == 2, "increment = +n");
         check(RollerZoom.steps("decrement", 2, false) == -2, "decrement = -n");

@@ -1,5 +1,5 @@
 #!/bin/ksh
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0
 # CarPlay map on the cluster: runs stream-player while CarPlay sends its cluster video,
 # and stops it when CarPlay stops.
 #
@@ -110,7 +110,7 @@ while kill -0 "$OWNER" 2>/dev/null; do
     if ! player_running; then
       if [ -n "$PLAYER_PID" ]; then
         # It ended on its own while CarPlay still streams. Only a player that dies within
-        # 30 s counts towards giving up (upstream #10, #43).
+        # 30 s counts towards giving up (mib-cluster-map #10, #43).
         wait "$PLAYER_PID" 2>/dev/null
         PLAYER_PID=
         if [ $(expr ${SECONDS%%.*} - $PLAYER_START) -ge 30 ]; then

@@ -1,4 +1,8 @@
-/*
+/* SPDX-License-Identifier: GPL-3.0
+ * Based on mib-cluster-map's carplay/carplay_launcher.c (GPL-3.0, MacsInSpace and contributors).
+ * c75cp changes (marked c75cp:): our folder and log, started by the hook only in clustermap=on
+ * instead of from a constructor, and the owner check left to the hook's constructor.
+ *
  * Linked into libcarplay_cluster.so with harman-f's cluster-stream hook
  * (thirdparty/mhi2_altscreen_carplay), which is preloaded into dio_manager,
  * the CarPlay program. This part only starts carplay_cluster.sh, the

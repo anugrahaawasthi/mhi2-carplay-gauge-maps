@@ -30,7 +30,7 @@ public final class Activator implements BundleActivator, StreamTail.Sink {
     private final RouteGuidance rg = new RouteGuidance();
     private ClusterBridge bridge;
     private RollerZoom zoom;
-    /** What this tree's cluster-map hook reads on its zoom port (the in-house hook reads "C75Z"). */
+    /** The tag the cluster-map hook reads on its zoom port. */
     static final String ZOOM_TAG = "MZ01";
     private boolean dirty;
     private long lastData;

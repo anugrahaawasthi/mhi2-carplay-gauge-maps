@@ -897,7 +897,7 @@ static CFArrayRef get_streams(CFDictionaryRef d)
 }
 
 /* c75cp: the stock rule (AirPlayReceiverSessionTearDown @0x22b24 in libairplay 857735): no
- * request, no "streams" array or an empty one tears down the WHOLE session. The upstream
+ * request, no "streams" array or an empty one tears down the WHOLE session. The original
  * hook treated only request == NULL as whole-session, which kept a dead session (and its
  * workers) alive into the next SETUP: the Audi K3346 black-screen log shows exactly that
  * case ("TEARDOWN entry request=dict ... main110=0 otherStreams=0"). */
@@ -3740,7 +3740,7 @@ static void altscreen111_init(void)
     }
     signal(SIGPIPE,SIG_IGN);
     /* c75cp: the stock delegates first, so no early return below can leave the exported
-     * wrappers without them (upstream returned -1 then, which breaks CarPlay). */
+     * wrappers without them (the original returned -1 then, which breaks CarPlay). */
     g_real_start=(fn_start_t)c75_next("AirPlayReceiverSessionStart");
     g_real_teardown=(fn_teardown_t)c75_next("AirPlayReceiverSessionTearDown");
     g_real_platform_control=(fn_platform_control_t)c75_next("AirPlayReceiverSessionPlatformControl");
